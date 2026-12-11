@@ -51,9 +51,9 @@
 ;- Include Files
 ;  ----------------------------------------------------------------------
 
-XIncludeFile "PbFw_Module_PbFw.pb"        ; PbFw::     FrameWork control Module
-XIncludeFile "PbFw_Module_PX.pb"          ; PX::       Purebasic Extention Module
-XIncludeFile "PbFw_Module_Debug.pb"       ; DBG::      Debug Module
+XIncludeFile "..\PbFw_Module_PbFw.pb"        ; PbFw::     FrameWork control Module
+XIncludeFile "..\PbFw_Module_PX.pb"          ; PX::       Purebasic Extention Module
+XIncludeFile "..\PbFw_Module_Debug.pb"       ; DBG::      Debug Module
 
 ;{ *** All PB Vectro drawing commands ****
    ; AddPathArc                                      
@@ -207,6 +207,9 @@ DeclareModule VDraw
   Declare.i  V_SetDotPattern(LineWidth.d, Array Pattern.d(1), Flags.i=#False, StartOffset.d=0)
   Declare.i  V_DisableDotPattern(State.i=#True)
   Declare.i  V_SetStroke(LineWidth.d=1)
+  
+  Declare.d  V_Paragraph(X.d, Y.d, Width.d, Height.d, Text$, Color.l, Align.i = #PB_VectorParagraph_Left)
+  Declare.i  V_NewPage()
 
 EndDeclareModule
 
@@ -1290,7 +1293,54 @@ Module VDraw
     
     *This\Stroke = LineWidth
   EndProcedure
-   
+  
+  Procedure.d V_Paragraph(X.d, Y.d, Width.d, Height.d, Text$, Color.l, Align.i = #PB_VectorParagraph_Left)
+  ; ======================================================================
+  ; NAME: V_Paragraph
+  ; DESC: Draws word-wrapped multi-line text inside a bounding box and
+  ;       returns the actual rendered height in current units (e.g. mm).
+  ; VAR(X):      Left coordinate
+  ; VAR(Y):      Top coordinate
+  ; VAR(Width):  Maximum paragraph width
+  ; VAR(Height): Maximum bounding box height
+  ; VAR(Text$):  Multi-line text string
+  ; VAR(Color):  32-bit text color
+  ; VAR(Align):  #PB_VectorParagraph_Left, _Center, _Right, or _Block
+  ; RET.d: Rendered paragraph height in current units (unscaled)
+  ; ======================================================================
+    Protected usedH.d = 0.0
+    If *This\VStart
+      X = mac_ScaleX(X)
+      Y = mac_ScaleY(Y)
+      Width = mac_ScaleX(Width)
+      Height = mac_ScaleY(Height)
+
+      PX::SetAlphaIfNull(Color) ; set Alpha Channel to 255 if it is 0
+
+      MovePathCursor(X, Y)
+      VectorSourceColor(Color)
+      DrawVectorParagraph(Text$, Width, Height, Align)
+      usedH = VectorParagraphHeight(Text$, Width, Height) / memScaleY
+    Else
+      _Exception(#PB_Compiler_Procedure, #VectorDrawingNotStarted)
+    EndIf
+    ProcedureReturn usedH
+  EndProcedure
+
+  Procedure.i V_NewPage()
+  ; ======================================================================
+  ; NAME: V_NewPage
+  ; DESC: Advances a multi-page printer or vector output job to the next page.
+  ; RET.i: #True on success, #False if vector drawing was not started
+  ; ======================================================================
+    If *This\VStart
+      NewVectorPage()
+      ProcedureReturn #True
+    EndIf
+    _Exception(#PB_Compiler_Procedure, #VectorDrawingNotStarted)
+    ProcedureReturn #False
+  EndProcedure
+
 EndModule
 
 CompilerIf #PB_Compiler_IsMainFile
@@ -1353,9 +1403,9 @@ CompilerIf #PB_Compiler_IsMainFile
 CompilerEndIf  
 
 
-; IDE Options = PureBasic 6.20 (Windows - x64)
-; CursorPosition = 399
-; FirstLine = 388
+; IDE Options = PureBasic 6.50 (Windows - x64)
+; CursorPosition = 1323
+; FirstLine = 1291
 ; Folding = -------
 ; Optimizer
 ; CPU = 5

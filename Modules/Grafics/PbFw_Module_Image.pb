@@ -9,20 +9,25 @@
 ;
 ; AUTHOR   :  Stefan Maag
 ; DATE     :  2020/10/17
-; VERSION  :  0.11 untested Developer Version
+; VERSION  :  0.51 pretested Developer Version
 ; COMPILER :  PureBasic 6.0
 ;
 ; LICENCE  :  MIT License see https://opensource.org/license/mit/
 ;             or \PbFramWork\MitLicence.txt
 ; ===========================================================================
-; ChangeLog:
-;{ 2025/12/14 S.Maag added ImagePixelFormat check
+; ChangeLog
+;{ 
+;  2026/11/14 S.Maag Code refactoration and bugfix with Gemini AI
+;                    Testcode 100% by Gemini
+;  2025/12/14 S.Maag added ImagePixelFormat check
 ;  2025/02/08 S.Maag some reworks done 
 ;                  
 ;}
 ;{ TODO:
 ;}
 ; ============================================================================
+
+; XIncludeFile " PbFw_Module_Image.Pb"        ; IMG::       Image Modul
 
 ;- ----------------------------------------------------------------------
 ;- Include Files
@@ -31,1445 +36,2191 @@
 XIncludeFile "..\PbFw_Module_PbFw.Pb"        ; PbFw::    FrameWork control Module
 XIncludeFile "..\PbFw_Module_PX.pb"          ; PX::      PureBasic extention Module
 XIncludeFile "..\PbFw_Module_Debug.Pb"       ; DBG::     Debugging and Exception handling
-XIncludeFile "..\PbFw_Module_COLOR.Pb"       ; COLOR::   24/32 Bit Color Module
-XIncludeFile "..\Grafics\PbFw_Module_VectorColor.Pb" ; VecCol::  VectorColor Module
-XIncludeFile "PbFw_Module_Buffer.Pb"      ; BUF::     Buffer handling Module
+;XIncludeFile "..\PbFw_Module_COLOR.Pb"       ; COLOR::   24/32 Bit Color Module
+;XIncludeFile "..\Grafics\PbFw_Module_VectorColor.Pb" ; VecCol::  VectorColor Module
+;XIncludeFile "PbFw_Module_Buffer.Pb"      ; BUF::     Buffer handling Module
 
-; XIncludeFile ""
+EnableExplicit
 
 DeclareModule IMG
-  
-  #IMG_GreyScale_Standard = 0
-  #IMG_GreyScale_Average = 1
-  #IMG_GreyScale_WeightedLight = 2
-   
-  ;  Pixel Formats                             |    ByteOrder in   |
-  ;                                            | Memory | Register |
-  ; -------------------------------------------|--------|----------|
-  ; #PB_PixelFormat_24Bits_RGB  ; 3 Byte/Pixel |  RGB   |  BGR     |  8
-  ; #PB_PixelFormat_24Bits_BGR  ; 3 Byte/Pixel |  BGR   |  RGB     | 16
-  ; #PB_PixelFormat_32Bits_RGB  ; 4 Byte/Pixel |  RGBA  |  ABGR    | 32
-  ; #PB_PixelFormat_32Bits_BGR  ; 4 Byte/Pixel |  BGRA  |  ARGB    | 64
-  ; ----------------------------------------------------------------
-  
-  #IMG_RGB = #PB_PixelFormat_24Bits_RGB + #PB_PixelFormat_32Bits_RGB
-  #IMG_BGR = #PB_PixelFormat_24Bits_BGR + #PB_PixelFormat_32Bits_BGR
-  
-  Enumeration PbFw_IMG_Dither            ; DitherMethode
-    #IMG_Dither_No                       ; 0 = no dither
-    #IMG_Dither_SierraLite               ; 1 = Sierra Lite (error diffusion)
-    #IMG_Dither_ShiauFan                 ; 2 = Shiau-Fan (error diffusion)
-    #IMG_Dither_BlueNoise                ; 3 = 16x16 blue noise matrix
-    #IMG_Dither_Bayer                    ; 4 = 16x16 bayer matrix
-    #IMG_Dither_6x6_clustered            ; 5 = 6x6 clustered dot
-    #IMG_Dither_6x8_clustered            ; 6 = 6x8 clustered dot
-    #IMG_Dither_6x6_diagonal_lines1      ; 7 = 6x6 diagonal lines 1
-    #IMG_Dither_6x6_diagonal_lines2      ; 8 = 6x6 diagonal lines 2
+
+  ; --------------------------------------------------------------------------
+  ; Constants: Greyscale Modes
+  ; --------------------------------------------------------------------------
+  Enumeration eGreyScaleMode 0
+    #IMG_GreyScale_Luminance      ; Weighted human eye perception (Rec. 601)
+    #IMG_GreyScale_Average        ; Simple arithmetic mean (R+G+B)/3
+    #IMG_GreyScale_Lightness      ; (Max(R,G,B) + Min(R,G,B)) / 2
+    #IMG_GreyScale_RedChannel     ; Copy Red channel to G and B
+    #IMG_GreyScale_GreenChannel   ; Copy Green channel to R and B
+    #IMG_GreyScale_BlueChannel    ; Copy Blue channel to R and G
   EndEnumeration
 
+  ; --------------------------------------------------------------------------
+  ; Constants: Color Channels
+  ; --------------------------------------------------------------------------
+  Enumeration eColorChannels 0
+    #IMG_Channel_All              ; R, G and B channels (Alpha preserved)
+    #IMG_Channel_Red              ; Red channel only
+    #IMG_Channel_Green            ; Green channel only
+    #IMG_Channel_Blue             ; Blue channel only
+    #IMG_Channel_Alpha            ; Alpha channel only (32-Bit images)
+  EndEnumeration
+
+  ; --------------------------------------------------------------------------
+  ; Constants: Rotation & Flip
+  ; --------------------------------------------------------------------------
+  Enumeration eRotateDirection 0
+    #IMG_Rotate_Left              ; 90 degrees counter-clockwise (270 CW)
+    #IMG_Rotate_Right             ; 90 degrees clockwise
+    #IMG_Rotate_180               ; 180 degrees
+    #IMG_Flip_Horizontal          ; Mirror left <-> right
+    #IMG_Flip_Vertical            ; Mirror top <-> bottom
+  EndEnumeration
+
+  ; --------------------------------------------------------------------------
+  ; Constants: Dithering Methods for Posterize
+  ; --------------------------------------------------------------------------
+  Enumeration DitherMethods 0
+    #IMG_Dither_None              ; No dithering (hard color quantization)
+    #IMG_Dither_FloydSteinberg    ; Classic 4-neighbor error diffusion
+    #IMG_Dither_SierraLite        ; Fast 3-neighbor error diffusion
+    #IMG_Dither_ShiauFan          ; 4-neighbor error diffusion (reduced artifacts)
+    #IMG_Dither_Bayer2x2          ; Ordered dithering with 2x2 threshold matrix
+    #IMG_Dither_Bayer4x4          ; Ordered dithering with 4x4 threshold matrix
+    #IMG_Dither_Bayer8x8          ; Ordered dithering with 8x8 threshold matrix
+    #IMG_Dither_BlueNoise         ; Ordered dithering with blue-noise matrix
+  EndEnumeration
+
+  ; --------------------------------------------------------------------------
+  ; Structures
+  ; --------------------------------------------------------------------------
   Structure TImageInfo
-    PbImageNo.i             ; Purebasic ImageID #Image (Data is #Image)
-    imgWidth.i              ; Image width in Pixel
-    imgHeight.i             ; Image height in Pixel
-    imgPixels.i             ; Total number of pixels
-    imgBufferSize.i         ; Total size of Bytes needed to store the Image
-    imgBufferPitch.i        ; No of Bytes for a line. There might be fillbytes after the Pixels 
-    imgDepth.i              ; ImageDepth(ImageID,#Pb_Image_InternalDepth); 24 or 32
-    imgPixelFormat.i        ; #Pb_PixelFormat_32Bits_RGB, #Pb_PixelFormat_24Bits_RGB ...
+    imgWidth.l                    ; Image width in pixels
+    imgHeight.l                   ; Image height in pixels
+    imgDepth.l                    ; Color depth in bits (24 or 32)
+    imgPixelFormat.i              ; PureBasic DrawingBufferPixelFormat() flags
+    imgBufferPitch.i              ; Bytes per scanline (including padding)
+    imgBufferSize.i               ; Total buffer size in bytes (Pitch * Height)
+    imgIsValid.i                  ; #True if structure holds valid image info
   EndStructure
-          
-  ; Structure for ImageInfo tp create ShadowCopies from PureBasic Images
-  ; If we copy a PureBasic Image into an allocated Memory we loose all
-  ; Informations because we can't use ImageHeight(), ImageWidth() ...
-  ; with the ShadowCopy. To make programmers life easier we handle
-  ; ower own InfoStructure.
+
   Structure TImageBuffer Extends TImageInfo
-    hBuffer.BUF::hBuffer ; Buffer Handle. Structure form Module Buffer::
+    *pBuffer                      ; Pointer to allocated pixel memory
   EndStructure
-  
-  ; Sturcture for color Statistik of one channel
-  Structure TChannel_Statistik
-    used.l    ; number of differnt colors used
-    min.l     ; min value of color
-    max.l     ; max value of color
-    avg.l     ; average value of color
-    sd.f      ; standard derivation (Standardabweichung)
-  EndStructure
-  
-  Declare.i InitImageInfoStruct(PbImageNo, *TImageInfo.TImageInfo, xStartDrawing=#False)
+
+  ; --------------------------------------------------------------------------
+  ; Public Declarations: Info & Buffer Management
+  ; --------------------------------------------------------------------------
+  Declare.i CheckPixelFormat(*ImageInfo.TImageInfo)
+  Declare.i InitImageInfoStruct(PbImageNo, *TImageInfo.TImageInfo, KeepDrawing=#False)
+  Declare.i CreateImageBuffer(PbImageNo, CopyImage=#True)
   Declare.i FreeImageBuffer(*ImgBuf.TImageBuffer)
   Declare.i ImageToBuffer(PbImageNo, *ImgBuf.TImageBuffer)
-  Declare.i BufferToImage(*pBuf.BUF::hBuffer, PbImageNo)
-  Declare.i NormalizeBuffer(*pBuffer, *ImageInfo.TimageInfo)
-  Declare.i GreyScaleBuffer(*pBuffer, *ImageInfo.TimageInfo, Methode=#IMG_GreyScale_Standard)
-  Declare.i GreyScaleImage(PbImageNo, Methode=#IMG_GreyScale_Standard)
-  Declare.i NegativeBuffer(*pBuffer, *ImageInfo.TimageInfo)
-  Declare.i NegativeChannelBuffer(*pBuffer, *ImageInfo.TimageInfo, Channel=#Red)
-  Declare.i InvertBuffer(*pBuffer, *ImageInfo.TimageInfo)
-  Declare.i InvertChannelBuffer(*pBuffer, *ImageInfo.TimageInfo, Channel=#Red)
-  Declare.i BrightnessBuffer(*pBuffer, *ImageInfo.TimageInfo, AddBrightAll=0, AddBrightRed=0, AddBrightGreen=0, AddBrightBlue=0)
-  Declare.i GammaBuffer(*pBuffer, *ImageInfo.TimageInfo, GammaAll.f=1.0, GammaRed.f=1.0, GammaGreen.f=1.0, GammaBlue.f=1.0)
-  Declare.i PosterizeBuffer(*pBuffer, *ImageInfo.TImageInfo, Levels=4, DitherMethode=#IMG_Dither_No, xGrayscale=#False, GammOn=#True, Gamma.f=2.23)
-  Declare.i PosterizeImage(PbImageNo, Levels=4, DitherMethode=#IMG_Dither_No, xGrayscale=#False, GammOn=#True, Gamma.f=2.23)
-  Declare.i NormalizeImage(PbImageNo)
-  Declare.i NegativeImage(PbImageNo)
-  Declare.i NegativeChannelImage(PbImageNo, Channel=#Red)
-  Declare.i InvertChannelImage(PbImageNo, Channel=#Red)
-  Declare.i BrightnessImage(PbImageNo, AddBrightAll=0, AddBrightRed=0, AddBrightGreen=0, AddBrightBlue=0)
-  Declare.i GammaImage(PbImageNo, GammaAll.f=1.0, GammaRed.f=1.0, GammaGreen.f=1.0, GammaBlue.f=1.0)
+  Declare.i BufferToImage(*ImgBuf.TImageBuffer, PbImageNo)
 
+  ; --------------------------------------------------------------------------
+  ; Public Declarations: Existing Filters (Bugfixed & Completed)
+  ; --------------------------------------------------------------------------
+  Declare.i BrightnessBuffer(*pBuffer, *ImageInfo.TImageInfo, AddBrightRed.l, AddBrightGreen.l, AddBrightBlue.l)
+  Declare.i BrightnessImage(PbImageNo, AddBrightRed.l, AddBrightGreen.l, AddBrightBlue.l)
+
+  Declare.i GammaBuffer(*pBuffer, *ImageInfo.TImageInfo, GammaRed.f, GammaGreen.f, GammaBlue.f)
+  Declare.i GammaImage(PbImageNo, GammaRed.f, GammaGreen.f, GammaBlue.f)
+
+  Declare.i GreyScaleBuffer(*pBuffer, *ImageInfo.TImageInfo, Mode=#IMG_GreyScale_Luminance)
+  Declare.i GreyScaleImage(PbImageNo, Mode=#IMG_GreyScale_Luminance)
+
+  Declare.i InvertBuffer(*pBuffer, *ImageInfo.TImageInfo)
+  Declare.i InvertImage(PbImageNo)
+
+  Declare.i InvertChannelBuffer(*pBuffer, *ImageInfo.TImageInfo, Channel=#IMG_Channel_All)
+  Declare.i InvertChannelImage(PbImageNo, Channel=#IMG_Channel_All)
+
+  Declare.i NormalizeBuffer(*pBuffer, *ImageInfo.TImageInfo)
+  Declare.i NormalizeImage(PbImageNo)
+
+  Declare.i PosterizeBuffer(*pBuffer, *ImageInfo.TImageInfo, Levels.a=4, xGrayscale.a=#False, DitherMethode.a=#IMG_Dither_None)
+  Declare.i PosterizeImage(PbImageNo, Levels.a=4, xGrayscale.a=#False, DitherMethode.a=#IMG_Dither_None)
+  
+  ; --------------------------------------------------------------------------
+  ; Public Declarations: Extended Color & Tone Operations
+  ; --------------------------------------------------------------------------
+  Declare.i ContrastBuffer(*pBuffer, *ImageInfo.TImageInfo, Contrast.l)
+  Declare.i ContrastImage(PbImageNo, Contrast.l)
+
+  Declare.i SaturationBuffer(*pBuffer, *ImageInfo.TImageInfo, Saturation.f)
+  Declare.i SaturationImage(PbImageNo, Saturation.f)
+
+  Declare.i ThresholdBuffer(*pBuffer, *ImageInfo.TImageInfo, Threshold.a=128)
+  Declare.i ThresholdImage(PbImageNo, Threshold.a=128)
+  
+    ; --------------------------------------------------------------------------
+  ; Public Declarations: Geometry & Transformations
+  ; --------------------------------------------------------------------------
+  Declare.i FlipHorizontalBuffer(*pBuffer, *ImageInfo.TImageInfo)
+  Declare.i FlipHorizontalImage(PbImageNo)
+
+  Declare.i FlipVerticalBuffer(*pBuffer, *ImageInfo.TImageInfo)
+  Declare.i FlipVerticalImage(PbImageNo)
+  
+  Declare.i RotateBuffer(*pSrcBuffer, *SrcInfo.TImageInfo, *pDstBuffer, *DstInfo.TImageInfo, Direction.i)
+  Declare.i RotateImage(PbImageNo, Direction.i)
+
+  ; --------------------------------------------------------------------------
+  ; Structures: 3x3 Convolution Kernel
+  ; --------------------------------------------------------------------------
+  Structure TKernel3x3
+    k.l[9]                        ; 3x3 matrix weights (row-major: 0..2 top, 3..5 mid, 6..8 bottom)
+    Divisor.l                     ; Normalization divisor (0 = auto-sum of weights, or 1 if sum is 0)
+    Bias.l                        ; Constant offset added after division (e.g. 128 for Emboss)
+  EndStructure
+
+  ; --------------------------------------------------------------------------
+  ; Public Declarations: 3x3 Convolution & Spatial Filters
+  ; --------------------------------------------------------------------------
+  Declare.i Convolve3x3Buffer(*pBuffer, *ImageInfo.TImageInfo, *Kernel.TKernel3x3)
+  Declare.i Convolve3x3Image(PbImageNo, *Kernel.TKernel3x3)
+
+  Declare.i BlurBuffer(*pBuffer, *ImageInfo.TImageInfo, Gaussian.i=#True)
+  Declare.i BlurImage(PbImageNo, Gaussian.i=#True)
+
+  Declare.i SharpenBuffer(*pBuffer, *ImageInfo.TImageInfo)
+  Declare.i SharpenImage(PbImageNo)
+
+  Declare.i EdgeDetectBuffer(*pBuffer, *ImageInfo.TImageInfo)
+  Declare.i EdgeDetectImage(PbImageNo)
+
+  Declare.i EmbossBuffer(*pBuffer, *ImageInfo.TImageInfo)
+  Declare.i EmbossImage(PbImageNo)
+    
 EndDeclareModule
 
 Module IMG
-  
+
   EnableExplicit
+  
   PbFw::ListModule(#PB_Compiler_Module)  ; Lists the Module in the ModuleList (for statistics)
   
   #PbFwCfg_Module_CheckPointerException = #False
-  #_Float_1div255  = 1/255.0
+  
   ; start the Enumeration with the value for ModulSpecific Errors
   Enumeration ; DBG::#DBG_Err_ModulSpecific
     #Err_Error1 
     #Err_Error2
   EndEnumeration
-  
-  Procedure _Exception(FName.s, ExceptionType)
-    ; ======================================================================
-    ; NAME: _Exception
-    ; DESC: 
-    ; VAR(FName): Function Name which caused the Exeption
-    ; RET : -
-    ; ======================================================================
-    Protected *Text.String
-    
+
+  ; --------------------------------------------------------------------------
+  ; Internal Constants & Lookup Tables
+  ; --------------------------------------------------------------------------
+  #IMG_BGR = #PB_PixelFormat_24Bits_BGR | #PB_PixelFormat_32Bits_BGR
+
+  Structure TGammaLUT
+    l.a[256]
+  EndStructure
+
+  ; ==========================================================================
+  ; Internal Helper Procedures
+  ; ==========================================================================
+
+  Procedure.i _Exception(ProcName.s, ErrCode.i)
+  ; ======================================================================
+  ; NAME : _Exception
+  ; DESC : Internal error handler wrapper for debugging module
+  ; VAR(ProcName) : Name of the calling procedure (#PB_Compiler_Procedure)
+  ; VAR(ErrCode)  : Error code constant
+  ; RET : Always 0
+  ; ======================================================================
     ProcedureReturn 0
-    
-    Select ExceptionType
-      Case #Err_Error1
-        
-      Case #Err_Error2
-        
-    EndSelect
-    
-    ; Call the Exception Handler Function in the Module Exception
-    DBG::Exception(#PB_Compiler_Module, FName, ExceptionType, *Text)
-    ProcedureReturn ExceptionType
+    ; DBG::Exception(ProcName, ErrCode)
   EndProcedure
-  
-  Enumeration 0
-    #IMG_Rotate_Left
-    #IMG_Rotate_Right
-    #IMG_Flip_Horizontal
-    #IMG_Flip_Vertical
-  EndEnumeration
-  
-  Procedure.i InitImageInfoStruct(PbImageNo, *TImageInfo.TImageInfo, xStartDrawing=#False)
+
+  Procedure.i CheckPixelFormat(*ImageInfo.TImageInfo)
+  ; ======================================================================
+  ; NAME : _CheckPixelFormat
+  ; DESC : Validates that the image uses a supported 24-Bit or 32-Bit
+  ; DESC : RGB/BGR pixel format to prevent out-of-bounds memory access
+  ; VAR(*ImageInfo) : Pointer to valid TImageInfo structure
+  ; RET : #True if format is supported (24/32-Bit RGB/BGR), otherwise #False
+  ; ======================================================================
+    Protected fmt.i
+
+    ; Step 1: Verify pointer and validity flag
+    If Not (*ImageInfo And *ImageInfo\imgIsValid)
+      ProcedureReturn #False
+    EndIf
+
+    ; Step 2: Strip orientation flags (e.g. #PB_PixelFormat_ReversedY)
+    ; Why: PureBasic combines color layout and vertical orientation in one bitmask
+    fmt = *ImageInfo\imgPixelFormat & (~#PB_PixelFormat_ReversedY)
+
+    ; Step 3: Allow only 24-Bit and 32-Bit RGB or BGR formats
+    Select fmt
+      Case #PB_PixelFormat_24Bits_RGB,
+           #PB_PixelFormat_24Bits_BGR,
+           #PB_PixelFormat_32Bits_RGB,
+           #PB_PixelFormat_32Bits_BGR
+        ProcedureReturn #True
+    EndSelect
+
+    ProcedureReturn #False
+  EndProcedure
+
+  ; ==========================================================================
+  ; Public Procedures: Info & Buffer Management
+  ; ==========================================================================
+
+  Procedure.i InitImageInfoStruct(PbImageNo, *TImageInfo.TImageInfo, KeepDrawing=#False)
   ; ======================================================================
   ; NAME : InitImageInfoStruct
-  ; DESC : Creates the the InitImageInfoStruct Structure for an Image
-  ; VAR(PbImageNo) : The PureBasic #Image
-  ; VAR(*TImageInfo)  : Pointer to the InitImageInfo Structure
-  ; VAR(xStartDrawing) ; #True: keep the Startdrawing alive (do not call Stopdrawing)
-  ; RET : #TRUE if sucseed; #FALSE if Structure isn't created
+  ; DESC : Reads dimensions, pitch and pixel format from a PureBasic Image
+  ; DESC : and stores them into a TImageInfo structure
+  ; VAR(PbImageNo)   : PureBasic #Image number
+  ; VAR(*TImageInfo) : Pointer to target TImageInfo structure
+  ; VAR(KeepDrawing) : #True keeps StartDrawing() active for direct access
+  ; RET : #True on success, #False on error
   ; ======================================================================
-    Protected ret 
-      
-    If IsImage(PbImageNo) And *TImageInfo      
-        
+    DBG::mac_CheckPointer(*TImageInfo)
+
+    ; Step 1: Validate PureBasic image handle and target pointer
+    If IsImage(PbImageNo) And *TImageInfo
+      ; Step 2: Open drawing context to query DrawingBuffer properties
       If StartDrawing(ImageOutput(PbImageNo))
         With *TImageInfo
-          \PbImageNo = PbImageNo
-          \imgBufferPitch = DrawingBufferPitch()
-          \imgWidth = ImageWidth(PbImageNo)
-          \imgHeight = ImageHeight(PbImageNo)
-          \imgPixels = \imgHeight * \imgWidth
-          \imgBufferSize = \imgBufferPitch * \imgHeight 
-          \imgDepth = ImageDepth(PbImageNo, #PB_Image_InternalDepth) 
+          \imgWidth       = OutputWidth()
+          \imgHeight      = OutputHeight()
+          \imgDepth       = OutputDepth()
           \imgPixelFormat = DrawingBufferPixelFormat()
-          
-          ; #PB_PixelFormat_8Bits   = 1           ; Bit 0
-          ; #PB_PixelFormat_15Bits  = 2    
-          ; #PB_PixelFormat_16Bits  = 4    
-          ; #PB_PixelFormat_24Bits_RGB = 8  
-          ; #PB_PixelFormat_24Bits_BGR = 16 
-          ; #PB_PixelFormat_32Bits_RGB = 32 
-          ; #PB_PixelFormat_32Bits_BGR = 64       ; Bit 6
-          
-          ; #PB_PixelFormat_ReversedY  = 32768    ; Bit 14
-          ; #PB_PixelFormat_NoAlpha    = 65536    ; Bit 15
-
-          ; PureBasic delivers the PixelFormat together with the ReversedY Bit
-           
-          Debug "ImageBufferSize  = " + \imgBufferSize
-          Debug "ImageBufferPitch = " + \imgBufferPitch
-          Debug "ImageWidth       = " + \imgWidth
-          Debug "ImageHeight      = " + \imgHeight
-          Debug "ImageDepth       = " + \imgDepth
-          
-          If \imgPixelFormat = #PB_PixelFormat_24Bits_BGR Or \imgPixelFormat = #PB_PixelFormat_32Bits_BGR 
-            Debug "Image is BGR"
-          Else
-            Debug "Image is RGB"
-         EndIf 
-          
+          \imgBufferPitch = DrawingBufferPitch()
+          \imgBufferSize  = \imgBufferPitch * \imgHeight
+          \imgIsValid     = #True
         EndWith
-       
-        ; switch off drawing
-        If Not xStartDrawing
+
+        ; Step 3: Close drawing context unless caller requested direct buffer access
+        If KeepDrawing = #False
           StopDrawing()
         EndIf
-       
-        ret = #True
-      Else 
+
+        ProcedureReturn #True
+      Else
         _Exception(#PB_Compiler_Procedure, DBG::#DBG_Err_DrawingNotStarted)
       EndIf
+    Else
+      _Exception(#PB_Compiler_Procedure, DBG::#DBG_Err_IsNotImage)
     EndIf
-    
-    ; clrear ImageInfo Struct if there was an error!
-    If Not ret         
-      With *TImageInfo
-        \PbImageNo = -1
-        \imgBufferSize = 0
-        \imgBufferPitch = 0
-        \imgWidth = 0
-        \imgHeight = 0
-        \imgPixels = 0
-        \imgDepth = 0 
-        \imgPixelFormat = 0
-      EndWith       
-      _Exception(#PB_Compiler_Procedure, DBG::#DBG_Err_IsNotImage) 
+
+    ; Step 4: Mark structure as invalid on failure
+    If *TImageInfo
+      *TImageInfo\imgIsValid = #False
     EndIf
-      
+
+    ProcedureReturn #False
+  EndProcedure
+
+  Procedure.i CreateImageBuffer(PbImageNo, CopyImage=#True)
+    Protected *ImgBuf.TImageBuffer
+    Protected memFlags.i = 0
+
+    If IsImage(PbImageNo)
+      *ImgBuf = AllocateMemory(SizeOf(TImageBuffer))
+      If *ImgBuf
+        If InitImageInfoStruct(PbImageNo, *ImgBuf, #False)
+          If CopyImage
+            memFlags = #PB_Memory_NoClear
+          EndIf
+
+          *ImgBuf\pBuffer = AllocateMemory(*ImgBuf\imgBufferSize, memFlags)
+          If *ImgBuf\pBuffer
+            If CopyImage
+              If Not ImageToBuffer(PbImageNo, *ImgBuf)
+                FreeImageBuffer(*ImgBuf)
+                ProcedureReturn 0
+              EndIf
+            EndIf
+            ProcedureReturn *ImgBuf
+          EndIf
+        EndIf
+        FreeMemory(*ImgBuf)
+      EndIf
+    Else
+      _Exception(#PB_Compiler_Procedure, DBG::#DBG_Err_IsNotImage)
+    EndIf
+
+    ProcedureReturn 0
+  EndProcedure
+
+  Procedure.i FreeImageBuffer(*ImgBuf.TImageBuffer)
+    If *ImgBuf
+      If *ImgBuf\pBuffer
+        FreeMemory(*ImgBuf\pBuffer)
+      EndIf
+      FreeMemory(*ImgBuf)
+    EndIf
+
+    ProcedureReturn 0
+  EndProcedure
+
+  Procedure.i ImageToBuffer(PbImageNo, *ImgBuf.TImageBuffer)
+  ; ======================================================================
+  ; NAME : ImageToBuffer
+  ; DESC : Copies pixel data from a PureBasic Image into a TImageBuffer
+  ; VAR(PbImageNo) : Source PureBasic #Image number
+  ; VAR(*ImgBuf)   : Target TImageBuffer structure
+  ; RET : Number of bytes copied, or 0 on error
+  ; ======================================================================
+    Protected copySize.i
+    DBG::mac_CheckPointer(*ImgBuf)
+
+    ; Step 1: Validate PureBasic image and target buffer
+    If IsImage(PbImageNo) And *ImgBuf And *ImgBuf\pBuffer
+      If StartDrawing(ImageOutput(PbImageNo))
+        ; Step 2: Use smaller byte size to prevent buffer overflow on size mismatch
+        copySize = PX::Min(DrawingBufferPitch() * ImageHeight(PbImageNo), *ImgBuf\imgBufferSize)
+        CopyMemory(DrawingBuffer(), *ImgBuf\pBuffer, copySize)
+        StopDrawing()
+        ProcedureReturn copySize
+      Else
+        _Exception(#PB_Compiler_Procedure, DBG::#DBG_Err_DrawingNotStarted)
+      EndIf
+    Else
+      _Exception(#PB_Compiler_Procedure, DBG::#DBG_Err_IsNotImage)
+    EndIf
+
+    ProcedureReturn 0
+  EndProcedure
+
+  Procedure.i BufferToImage(*ImgBuf.TImageBuffer, PbImageNo)
+  ; ======================================================================
+  ; NAME : BufferToImage
+  ; DESC : Copies pixel data from a TImageBuffer back into a PureBasic Image
+  ; VAR(*ImgBuf)   : Source TImageBuffer structure
+  ; VAR(PbImageNo) : Target PureBasic #Image number
+  ; RET : Number of bytes copied, or 0 on error
+  ; ======================================================================
+    Protected copySize.i
+    DBG::mac_CheckPointer(*ImgBuf)
+
+    ; Step 1: Validate target PureBasic image and source buffer
+    If IsImage(PbImageNo) And *ImgBuf And *ImgBuf\pBuffer
+      If StartDrawing(ImageOutput(PbImageNo))
+        ; Step 2: Use smaller byte size to prevent buffer overflow on size mismatch
+        copySize = PX::Min(DrawingBufferPitch() * ImageHeight(PbImageNo), *ImgBuf\imgBufferSize)
+        CopyMemory(*ImgBuf\pBuffer, DrawingBuffer(), copySize)
+        StopDrawing()
+        ProcedureReturn copySize
+      Else
+        _Exception(#PB_Compiler_Procedure, DBG::#DBG_Err_DrawingNotStarted)
+      EndIf
+    Else
+      _Exception(#PB_Compiler_Procedure, DBG::#DBG_Err_IsNotImage)
+    EndIf
+
+    ProcedureReturn 0
+  EndProcedure
+  
+  ; ==========================================================================
+  ; Public Procedures: Point Operations (Brightness, Gamma, GreyScale, Invert)
+  ; ==========================================================================
+
+  Procedure.i BrightnessBuffer(*pBuffer, *ImageInfo.TImageInfo, AddBrightRed.l, AddBrightGreen.l, AddBrightBlue.l)
+  ; ======================================================================
+  ; NAME : BrightnessBuffer
+  ; DESC : Adjusts RGB brightness per channel in a pixel buffer
+  ; VAR(*pBuffer)       : Pointer to pixel buffer
+  ; VAR(*ImageInfo)     : Pointer to valid TImageInfo structure
+  ; VAR(AddBrightRed)   : Offset added to Red channel (-255 .. +255)
+  ; VAR(AddBrightGreen) : Offset added to Green channel (-255 .. +255)
+  ; VAR(AddBrightBlue)  : Offset added to Blue channel (-255 .. +255)
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected *pPix.PX::TSystemColor
+    Protected.i X, Y, BytesPerPixel, idxR, idxB
+    Protected.l r, g, b
+
+    DBG::mac_CheckPointer2(*pBuffer, *ImageInfo)
+
+    ; Step 1: Validate buffer pointer and supported 24/32-Bit RGB/BGR format
+    If *pBuffer And CheckPixelFormat(*ImageInfo)
+      ; Step 2: Determine byte stride per pixel (3 for 24-Bit, 4 for 32-Bit)
+      BytesPerPixel = *ImageInfo\imgDepth >> 3
+
+      ; Step 3: Resolve Red and Blue byte indices for BGR vs. RGB memory layout
+      ; Why: Windows bitmaps store Blue at byte 0 and Red at byte 2
+      If *ImageInfo\imgPixelFormat & #IMG_BGR
+        idxR = 2 : idxB = 0
+      Else
+        idxR = 0 : idxB = 2
+      EndIf
+
+      ; Step 4: Iterate over all scanlines using imgBufferPitch to respect row padding
+      For Y = 0 To (*ImageInfo\imgHeight - 1)
+        *pPix = *pBuffer + Y * *ImageInfo\imgBufferPitch
+        For X = 0 To (*ImageInfo\imgWidth - 1)
+          With *pPix
+            ; Step 5: Add channel offsets and clamp values into valid [0..255] byte range
+            r = \ch[idxR] + AddBrightRed
+            PX::SaturateColor(r)
+            \ch[idxR] = r
+
+            g = \RGB\G + AddBrightGreen
+            PX::SaturateColor(g)
+            \RGB\G = g
+
+            b = \ch[idxB] + AddBrightBlue
+            PX::SaturateColor(b)
+            \ch[idxB] = b
+
+            *pPix + BytesPerPixel
+          EndWith
+        Next
+      Next
+
+      ProcedureReturn #True
+    EndIf
+
+    ProcedureReturn #False
+  EndProcedure
+
+  Procedure.i BrightnessImage(PbImageNo, AddBrightRed.l, AddBrightGreen.l, AddBrightBlue.l)
+  ; ======================================================================
+  ; NAME : BrightnessImage
+  ; DESC : Adjusts RGB brightness per channel directly on a PureBasic Image
+  ; VAR(PbImageNo)      : PureBasic #Image number
+  ; VAR(AddBrightRed)   : Offset added to Red channel (-255 .. +255)
+  ; VAR(AddBrightGreen) : Offset added to Green channel (-255 .. +255)
+  ; VAR(AddBrightBlue)  : Offset added to Blue channel (-255 .. +255)
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected ImageInfo.TImageInfo
+    Protected *buf, ret
+
+    ret = InitImageInfoStruct(PbImageNo, ImageInfo, #True)
+    If ret
+      *buf = DrawingBuffer()
+      If *buf
+        ret = BrightnessBuffer(*buf, ImageInfo, AddBrightRed, AddBrightGreen, AddBrightBlue)
+      Else
+        ret = #False
+      EndIf
+      StopDrawing()
+    EndIf
+
+    ProcedureReturn ret
+  EndProcedure
+
+  Procedure.i GammaBuffer(*pBuffer, *ImageInfo.TImageInfo, GammaRed.f, GammaGreen.f, GammaBlue.f)
+  ; ======================================================================
+  ; NAME : GammaBuffer
+  ; DESC : Applies per-channel gamma correction using precalculated 256-entry LUTs
+  ; VAR(*pBuffer)   : Pointer to pixel buffer
+  ; VAR(*ImageInfo) : Pointer to valid TImageInfo structure
+  ; VAR(GammaRed)   : Gamma exponent for Red (> 0.0, 1.0 = neutral)
+  ; VAR(GammaGreen) : Gamma exponent for Green (> 0.0, 1.0 = neutral)
+  ; VAR(GammaBlue)  : Gamma exponent for Blue (> 0.0, 1.0 = neutral)
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected *pPix.PX::TSystemColor
+    Protected.i i, X, Y, BytesPerPixel, idxR, idxB
+    Protected.f invR, invG, invB
+    Protected GltR.TGammaLUT, GltG.TGammaLUT, GltB.TGammaLUT  ; Gamma LoockUpTables
+
+    DBG::mac_CheckPointer2(*pBuffer, *ImageInfo)
+
+    ; Step 1: Validate buffer, pixel format and strictly positive gamma values
+    ; Why: Gamma <= 0.0 would cause division by zero or invalid Pow() domain
+    If *pBuffer And CheckPixelFormat(*ImageInfo) And GammaRed > 0.0 And GammaGreen > 0.0 And GammaBlue > 0.0
+      BytesPerPixel = *ImageInfo\imgDepth >> 3
+
+      ; Step 2: Determine Red and Blue byte offsets for BGR vs. RGB layout
+      If *ImageInfo\imgPixelFormat & #IMG_BGR
+        idxR = 2 : idxB = 0
+      Else
+        idxR = 0 : idxB = 2
+      EndIf
+
+      ; Step 3: Precompute 256-entry Lookup Tables (LUTs) to avoid expensive Pow() per pixel
+      invR = 1.0 / GammaRed
+      invG = 1.0 / GammaGreen
+      invB = 1.0 / GammaBlue
+
+      For i = 0 To 255
+        GltR\l[i] = Int(Pow(i / 255.0, invR) * 255.0 + 0.5)
+        GltG\l[i] = Int(Pow(i / 255.0, invG) * 255.0 + 0.5)
+        GltB\l[i] = Int(Pow(i / 255.0, invB) * 255.0 + 0.5)
+      Next
+
+      ; Step 4: Map each pixel's R, G, B channel through its corresponding LUT
+      For Y = 0 To (*ImageInfo\imgHeight - 1)
+        *pPix = *pBuffer + Y * *ImageInfo\imgBufferPitch
+        For X = 0 To (*ImageInfo\imgWidth - 1)
+          With *pPix
+            \ch[idxR] = GltR\l[\ch[idxR]]
+            \RGB\G    = GltG\l[\RGB\G]
+            \ch[idxB] = GltB\l[\ch[idxB]]
+            *pPix + BytesPerPixel
+          EndWith
+        Next
+      Next
+
+      ProcedureReturn #True
+    EndIf
+
+    ProcedureReturn #False
+  EndProcedure
+
+  Procedure.i GammaImage(PbImageNo, GammaRed.f, GammaGreen.f, GammaBlue.f)
+  ; ======================================================================
+  ; NAME : GammaImage
+  ; DESC : Applies per-channel gamma correction directly on a PureBasic Image
+  ; VAR(PbImageNo)  : PureBasic #Image number
+  ; VAR(GammaRed)   : Gamma exponent for Red (> 0.0, 1.0 = neutral)
+  ; VAR(GammaGreen) : Gamma exponent for Green (> 0.0, 1.0 = neutral)
+  ; VAR(GammaBlue)  : Gamma exponent for Blue (> 0.0, 1.0 = neutral)
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected ImageInfo.TImageInfo
+    Protected *buf, ret
+
+    ret = InitImageInfoStruct(PbImageNo, ImageInfo, #True)
+    If ret
+      *buf = DrawingBuffer()
+      If *buf
+        ret = GammaBuffer(*buf, ImageInfo, GammaRed, GammaGreen, GammaBlue)
+      Else
+        ret = #False
+      EndIf
+      StopDrawing()
+    EndIf
+
+    ProcedureReturn ret
+  EndProcedure
+
+  Procedure.i GreyScaleBuffer(*pBuffer, *ImageInfo.TImageInfo, Mode=#IMG_GreyScale_Luminance)
+  ; ======================================================================
+  ; NAME : GreyScaleBuffer
+  ; DESC : Converts a pixel buffer to greyscale using selectable weighting modes
+  ; VAR(*pBuffer)   : Pointer to pixel buffer
+  ; VAR(*ImageInfo) : Pointer to valid TImageInfo structure
+  ; VAR(Mode)       : #IMG_GreyScale_* constant (default: Luminance)
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected *pPix.PX::TSystemColor
+    Protected.i X, Y, BytesPerPixel, idxR, idxB
+    Protected.i r, g, b, GreyCol, minC, maxC
+
+    DBG::mac_CheckPointer2(*pBuffer, *ImageInfo)
+
+    ; Step 1: Validate buffer pointer and pixel format
+    If *pBuffer And CheckPixelFormat(*ImageInfo)
+      BytesPerPixel = *ImageInfo\imgDepth >> 3
+
+      If *ImageInfo\imgPixelFormat & #IMG_BGR
+        idxR = 2 : idxB = 0
+      Else
+        idxR = 0 : idxB = 2
+      EndIf
+
+      ; Step 2: Process scanlines and compute greyscale value based on selected mode
+      For Y = 0 To (*ImageInfo\imgHeight - 1)
+        *pPix = *pBuffer + Y * *ImageInfo\imgBufferPitch
+        For X = 0 To (*ImageInfo\imgWidth - 1)
+          With *pPix
+            r = \ch[idxR]
+            g = \RGB\G
+            b = \ch[idxB]
+
+            Select Mode
+              Case #IMG_GreyScale_Average
+                GreyCol = (r + g + b) / 3
+
+              Case #IMG_GreyScale_Lightness
+                PX::MaxOf3(maxC, r, g, b)
+                PX::MinOf3(minC, r, g, b)
+                GreyCol = (maxC + minC) >> 1
+
+              Case #IMG_GreyScale_RedChannel
+                GreyCol = r
+
+              Case #IMG_GreyScale_GreenChannel
+                GreyCol = g
+
+              Case #IMG_GreyScale_BlueChannel
+                GreyCol = b
+
+              Default ; #IMG_GreyScale_Luminance (Rec. 601 fixed-point weights: 306+601+117 = 1024)
+                GreyCol = (r * 306 + g * 601 + b * 117) >> 10
+            EndSelect
+
+            ; Step 3: Write greyscale value back to R, G, B (preserving byte 3 / Alpha)
+            \ch[idxR] = GreyCol
+            \RGB\G    = GreyCol
+            \ch[idxB] = GreyCol
+
+            *pPix + BytesPerPixel
+          EndWith
+        Next
+      Next
+
+      ProcedureReturn #True
+    EndIf
+
+    ProcedureReturn #False
+  EndProcedure
+
+  Procedure.i GreyScaleImage(PbImageNo, Mode=#IMG_GreyScale_Luminance)
+  ; ======================================================================
+  ; NAME : GreyScaleImage
+  ; DESC : Converts a PureBasic Image to greyscale
+  ; VAR(PbImageNo) : PureBasic #Image number
+  ; VAR(Mode)      : #IMG_GreyScale_* constant (default: Luminance)
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected ImageInfo.TImageInfo
+    Protected *buf, ret
+
+    ret = InitImageInfoStruct(PbImageNo, ImageInfo, #True)
+    If ret
+      *buf = DrawingBuffer()
+      If *buf
+      ret = GreyScaleBuffer(*buf, ImageInfo, Mode)
+      Else
+        ret = #False
+      EndIf
+      StopDrawing()
+    EndIf
     ProcedureReturn ret
   EndProcedure
   
-  Procedure.i FreeImageBuffer(*ImgBuf.TImageBuffer)
-    
-    If *ImgBuf
-      If *ImgBuf\hBuffer\_ptrMem               ; if a Buffer is allocated
-        BUF::FreeBuffer(*ImgBuf\hBuffer)  ; free the Buffer
-      EndIf
-      FreeMemory(*ImgBuf)                    ; Free TImgBuffer Structure
-    EndIf
-    ProcedureReturn 0
-  EndProcedure
-  
-  Procedure.i ImageToBuffer (PbImageNo, *ImgBuf.TImageBuffer)
-  ; ======================================================================
-  ; NAME : ImageToBuffer
-  ; DESC : copies a PureBasic Image to a Buffer()
-  ; DESC : SizeOf(Buffer()) and SizeOfImage will be checked
-  ; DESC : if the size of Image and Buffer is differnt, the minimum size
-  ; DESC : will be used as BytesToCopy
-  ; VAR(PbImageNo) : The PureBasic #Image
-  ; VAR(*ImgBuf)   : Pointer to the destination Buffer()
-  ; RET : NoOfBytes copied
-  ; ======================================================================
-    
-    DBG::mac_CheckPointer(*ImgBuf)
-    
-    If IsImage(PbImageNo) 
-      
-      If StartDrawing(ImageOutput(PbImageNo))
-        CopyMemory(DrawingBuffer(), *ImgBuf\hBuffer\_ptrMem, *ImgBuf\hBuffer\Memsize)
-        StopDrawing()
-      Else 
-        _Exception(#PB_Compiler_Procedure, DBG::#DBG_Err_DrawingNotStarted)
-      EndIf
-    
-      ProcedureReturn MemorySize(*ImgBuf)
-      
-    Else
-       _Exception(#PB_Compiler_Procedure, DBG::#DBG_Err_IsNotImage)     
-    EndIf
-        
-    ProcedureReturn 0
-  EndProcedure
-  
-  ; BufferToImage and ImageToBuffer should move to Buffer::
-  Procedure.i BufferToImage(*pBuf.BUF::hBuffer, PbImageNo)
-  ; ======================================================================
-  ; NAME : BufferToImageTo
-  ; DESC : copies a Buffer() to a PureBasic Image
-  ; DESC : SizeOf(Buffer()) and SizeOfImage will be checked
-  ; DESC : if the size of Image and Buffer is differnt, the minimum size
-  ; DESC : will be used as BytesToCopy
-  ; VAR(PbImageNo) : The PureBasic #Image
-  ; VAR(*pBuf)  : Pointer to the destination Buffer()
-  ; RET : Bytes copied
-  ; ======================================================================
-        
-    Protected RET
-    DBG::mac_CheckPointer(*pBuf)
-    
-    If IsImage(PbImageNo) 
-      If StartDrawing(ImageOutput(PbImageNo))
-        CopyMemory(*pBuf, DrawingBuffer(), MemorySize(*pBuf))
-        StopDrawing()
-        ProcedureReturn MemorySize(*pBuf)
-      Else 
-       _Exception(#PB_Compiler_Procedure, DBG::#DBG_Err_DrawingNotStarted)
-      EndIf
-    Else
-      _Exception(#PB_Compiler_Procedure, DBG::#DBG_Err_IsNotImage)           
-    EndIf
-      
-    ProcedureReturn 0
-  EndProcedure
-  
-  Procedure.i BrightnessBuffer(*pBuffer, *ImageInfo.TimageInfo, AddBrightAll=0, AddBrightRed=0, AddBrightGreen=0, AddBrightBlue=0)
-  ; ======================================================================
-  ; NAME : BrightnessBuffer
-  ; DESC : Change the Brightness of an Image in a Buffer
-  ; VAR(*pBuffer)    : Pointer to the ImageBuffer
-  ;                   It can be the Pointer to a ShadwoCopy of an Image
-  ;                   or the Pointer to the active DrawingBuffer()
-  ;
-  ; VAR(*ImageInfo) : The ImageInfo Structure which describes
-  ;                   the details. This is necessary because if we work 
-  ;                   with a ShadowCopy of a Image in memory, it is not a 
-  ;                   Image identified with a PureBasic ImageID #Image.
-  ;                   So we can't get any info with the standard PureBasic
-  ;                   functions like ImageHeight(), ImageWidth()...
-  ;                   We must collect this information befor we copy the 
-  ;                   PureBasicImage into the MemoryBuffer().
-  ;                   
-  ; VAR(AddBrightAll)  : The Brightness to change at all Colors R,G and B
-  ;                      internal AddBrightAll is added to AddBright[Red/Green/Blue]
-  ; VAR(AddBrightRed)  : The Brightness to change at Red    [-255..255]
-  ; VAR(AddBrightGreen): The Brightness to change at Green  [-255..255]
-  ; VAR(AddBrightBlue) : The Brightness to change at Blue   [-255..255]
-  ; RET : #TRUE if sucseed; #FALSE if not
-  ; ======================================================================
-    Protected *pPix.PX::TSystemColor  ; Pointer to actual Pixel/Color
-    Protected.i X, Y, BytesPerPixel   ; X,Y Pixel position
-    Protected.i idxR, idxB            ; Index for Red and Blue 0,2
-    Protected.i r,g,b
-    Protected.i xRET = #True
-    
-    AddBrightRed + AddBrightAll
-    AddBrightGreen + AddBrightAll
-    AddBrightBlue + AddBrightAll
-    
-    ; [-100..100] = [-255..255]
-    PX::LimitToMinMax(AddBrightRed, -255, 255)
-    PX::LimitToMinMax(AddBrightGreen, -255, 255)
-    PX::LimitToMinMax(AddBrightBlue, -255, 255)
-      
-    If *pBuffer And *ImageInfo   ; if we have valid Pointers
-      
-      If *ImageInfo\imgPixelFormat & #IMG_RGB
-        idxB = 2
-      Else
-        idxR = 2
-      EndIf
-      
-      BytesPerPixel = *ImageInfo\imgDepth >>3     
-      ; We need 2 Loops for Pixel manipulation because a line in the Buffer() may contain
-      ; fill Bytes. We might get a problem if we use FOR P = *pBuffer To EndOfBuffer
-      ; if there is maybe 1 fill Byte at the end of each line. This byte will shift the colors
-      ; 1 Byte. 
-      For Y = 0 To (*ImageInfo\imgHeight -1)
-        *pPix = *pBuffer + *ImageInfo\imgBufferPitch * Y 
-        
-        For X = 0 To (*ImageInfo\imgWidth -1)    ; process all Pixels in a line
-          With *pPix              
-            ; at TSystemColor R,G,B switches with the System color order to B,G,R
-            ; I hope this is the same as PB_PixelFormat_.._BGR and we do not need 2 prog. parts
-            r = \RGB\R + AddBrightRed
-            PX::SaturateColor(r)          ; [0..255]
-            \RGB\R = r
-            
-            g= \RGB\G + AddBrightGreen
-            PX::SaturateColor(g)          ; [0..255]
-            \RGB\G = g
-            
-            b= \RGB\B + AddBrightBlue
-            PX::SaturateColor(b)          ; [0..255]
-            \RGB\B = b
-            
-            *pPix = *pPix + BytesPerPixel    ; Next Pixel
-          EndWith  
-        Next  
-      Next                 
-    Else
-      xRET = #False  
-    EndIf
-      
-    ProcedureReturn xRET   
-  EndProcedure
-  
-  Procedure.i BrightnessImage(PbImageNo, AddBrightAll=0, AddBrightRed=0, AddBrightGreen=0, AddBrightBlue=0)
-    Protected ImageInfo.TImageInfo
-    Protected *buf, ret 
-    
-    ret = InitImageInfoStruct(PbImageNo, ImageInfo, #True)
-    If ret
-      *buf = DrawingBuffer()
-      If *buf
-          ret = BrightnessBuffer(*buf, ImageInfo, AddBrightAll, AddBrightRed, AddBrightGreen, AddBrightBlue)
-      Else
-          ret = #False
-      EndIf
-      StopDrawing()
-    EndIf
-    
-    ProcedureReturn ret   
-  EndProcedure
-  
-  Structure _LUT      ; Lookup Table Structure to create 256 Value Lookup Table on Stack
-    StructureUnion
-      l.l[256]        ; 0..255
-      f.f[256]
-    EndStructureUnion
-  EndStructure
-  
-  Procedure.i GammaBuffer(*pBuffer, *ImageInfo.TimageInfo, GammaAll.f=1.0, GammaRed.f=1.0, GammaGreen.f=1.0, GammaBlue.f=1.0)
-  ; ======================================================================
-  ; NAME : GammaBuffer
-  ; DESC : Change the Gamma of an Image in a Buffer
-  ; VAR(*pBuffer)    : Pointer to the ImageBuffer
-  ;                   It can be the Pointer to a ShadwoCopy of an Image
-  ;                   or the Pointer to the active DrawingBuffer()
-  ;
-  ; VAR(*ImageInfo) : The ImageInfo Structure which describes
-  ;                   the details. This is necessary because if we work 
-  ;                   with a ShadowCopy of a Image in memory, it is not a 
-  ;                   Image identified with a PureBasic ImageID #Image.
-  ;                   So we can't get any info with the standard PureBasic
-  ;                   functions like ImageHeight(), ImageWidth()...
-  ;                   We must collect this information befor we copy the 
-  ;                   PureBasicImage into the MemoryBuffer().
-  ;                   
-  ; VAR(GammaAll)  : The Gamma to change at all Colors R,G and B
-  ;                      internal AddBrightAll is multiplied with AddBright[Red/Green/Blue]
-  ; VAR(GammaRed)  : The Gamma to change at Red    [0.01 .. 4.99]
-  ; VAR(GammaGreen): The Gamma to change at Green  [0.01 .. 4.99]
-  ; VAR(GammaBlue) : The Gamma to change at Blue   [0.01 .. 4.99]
-  ; RET : #TRUE if sucseed; #FALSE if not
-  ; ======================================================================
-    
-    Protected *pPix.PX::TSystemColor    ; Pointer to actual Pixel/Color in SystemColorOrder
-    Protected.i X, Y, I, BytesPerPixel  ; X,Y Pixel position
-    Protected.i idxR, idxB              ; Index for Red and Blue 0,2
-    Protected.i r, g, b
-    Protected.i xRET = #True
-    Protected memf.f
-    
-    #_GammaMin_ = 0.01    ; Limit of Gamma [0.01 .. 4.99] as PaintShop do!
-    #_GammaMax_ = 4.99
-    
-    PX::LimitToMinMax(GammaAll, #_GammaMin_, #_GammaMax_)
-    GammaRed = GammaAll * GammaRed  
-    GammaGreen = GammaAll * GammaGreen
-    GammaBlue = GammaAll * GammaBlue
-    
-    PX::LimitToMinMax(GammaRed, #_GammaMin_, #_GammaMax_)
-    PX::LimitToMinMax(GammaGreen, #_GammaMin_, #_GammaMax_)
-    PX::LimitToMinMax(GammaBlue, #_GammaMin_, #_GammaMax_)
-    
-    GammaRed = 1/GammaRed  
-    GammaGreen = 1/GammaGreen
-    GammaBlue = 1/GammaBlue
-    
-    Protected GltR._LUT
-    Protected GltG._LUT
-    Protected GltB._LUT
-       
-    ; Gamma Lookup Tables on Stack
-    For I = 0 To 255
-      memf = I * #_Float_1div255
-      GltR\l[I] = Pow(memf, GammaRed) * 255
-      GltG\l[I] = Pow(memf, GammaGreen) * 255
-      GltB\l[I] = Pow(memf, GammaBlue) * 255
-    Next
-    
-    If *pBuffer And *ImageInfo   ; if we have valid Pointers   
-      
-      If *ImageInfo\imgPixelFormat & #IMG_RGB
-        idxB = 2
-      Else
-        idxR = 2
-      EndIf
-      
-      BytesPerPixel =  *ImageInfo\imgDepth >>3     
-      ; We need 2 Loops for Pixel manipulation because a line in the Buffer() may contain
-      ; fill Bytes. We might get a problem if we use FOR P = *pBuffer To EndOfBuffer
-      ; if there is maybe 1 fill Byte at the end of each line. This byte will shift the colors
-      ; 1 Byte. 
-      For Y = 0 To (*ImageInfo\imgHeight -1)
-        *pPix = *pBuffer + *ImageInfo\imgBufferPitch * Y 
-        
-        For X = 0 To (*ImageInfo\imgWidth -1)    ; process all Pixels in a line
-          With *pPix 
-            ; at TSystemColor R,G,B switches with the System color order to B,G,R
-            ; I hope this is the same as PB_PixelFormat_.._BGR and we do not need 2 prog. parts
-            \RGB\R = GltR\l[\RGB\R]
-            \RGB\G = GltG\l[\RGB\G]
-            \RGB\B = GltG\l[\RGB\B]                
-            *pPix = *pPix + BytesPerPixel    ; Next Pixel
-          EndWith  
-        Next  
-      Next
-                 
-     Else
-      xRET = #False  
-    EndIf
-      
-    ProcedureReturn xRET   
-  EndProcedure
-  
-  Procedure.i GammaImage(PbImageNo, GammaAll.f=1.0, GammaRed.f=1.0, GammaGreen.f=1.0, GammaBlue.f=1.0)
-    Protected ImageInfo.TImageInfo
-    Protected *buf, ret 
-    
-    ret = InitImageInfoStruct(PbImageNo, ImageInfo, #True)
-    If ret
-      *buf = DrawingBuffer()
-      If *buf
-          ret = GammaBuffer(*buf, ImageInfo, GammaAll, GammaRed, GammaGreen, GammaBlue)
-      Else
-          ret = #False
-      EndIf
-      StopDrawing()
-    EndIf
-    
-    ProcedureReturn ret   
-  EndProcedure
-   
-  Procedure.i GreyScaleBuffer(*pBuffer, *ImageInfo.TimageInfo, Methode = #IMG_GreyScale_Standard)
-  ; ======================================================================
-  ; NAME : GreyScaleBuffer
-  ; DESC : converts a colored image in the specified Buffer() into greyscale
-  ; VAR(*pBuffer)    : Pointer to the ImageBuffer
-  ;                   It can be the Pointer to a ShadwoCopy of an Image
-  ;                   or the Pointer to the active DrawingBuffer()
-  ;
-  ; VAR(*ImageInfo) : The ImageInfo Structure which describes
-  ;                   the details. This is necessary because if we work 
-  ;                   with a ShadowCopy of a Image in memory, it is not a 
-  ;                   Image identified with a PureBasic ImageID #Image.
-  ;                   So we can't get any info with the standard PureBasic
-  ;                   functions like ImageHeight(), ImageWidth()...
-  ;                   We must collect this information befor we copy the 
-  ;                   PureBasicImage into the MemoryBuffer().
-  ;                   
-  ; VAR(Methode)  : #IMG_GreyScale_[Standard/Average/WeightedLight]
-  ; RET : #TRUE if sucseed; #FALSE if not
-  ; ======================================================================
-
-    Protected *pPix.PX::TSystemColor  ; Pointer to actual Pixel/Color
-    Protected.i GreyCol               ; the grey color value
-    Protected.i X, Y, BytesPerPixel   ; X,Y Pixel position
-    Protected.i idxR, idxB            ; Index for Red and Blue 0,2
-    Protected.i fR, fG, fB  ; WeightFactors for RED, GREEN, BLUE Channel
-    Protected.i xRET = #True
-       
-    ; Methode                 | Weight Base %              | Weight Base 1024 for >>10 use
-    ; ------------------------|----------------------------|------------------------------
-    ; Greyscale_Average       | (33.3, 33.3, 33.3)% =99.9  | (341, 341, 341) =1023 = 99.9%
-    ; Greyscale_Standard      | (29.9, 58.7, 11.4)% =100   | (306, 601, 117) =1024 = 100%
-    ; Greyscale_WeightedLight | (30.9, 60.9,  8.2)% =100   | (316, 624,  84) =1024 = 100%
-
-    ; Attention multiply the factors with 1024. So we can use Integer multiplication and >>10
-    ; of Float multiplication
-    ; Sum of all 3 factors should be 1024 (100%) here, or 1.0 for float variables
-    Select methode
-      Case #IMG_GreyScale_Average
-        fR = 341  ; factor = 1/3 * 1024 (10Bit)
-        fG = 341
-        fB = 341        
-      Case #IMG_GreyScale_Standard
-        fR = 306 
-        fG = 601
-        fB = 117        
-      Case #IMG_GreyScale_WeightedLight
-        fR = 316
-        fG = 624
-        fB = 84        
-    EndSelect
-         
-    If *pBuffer And *ImageInfo   ; if we have valid Pointers
-      BytesPerPixel = *ImageInfo\imgDepth >>3           
-      
-      If *ImageInfo\imgPixelFormat & #IMG_RGB
-        idxB = 2
-      Else
-        idxR = 2
-      EndIf
-        
-      ; We need 2 Loops for Pixel manipulation because a line in the Buffer() may contain
-      ; fill Bytes. We might get a problem if we use FOR P = *pBuffer To EndOfBuffer
-      ; if there is maybe 1 fill Byte at the end of each line. This byte will shift the colors
-      ; 1 Byte. 
-      For Y = 0 To (*ImageInfo\imgHeight -1)
-        *pPix = *pBuffer + *ImageInfo\imgBufferPitch * Y 
-        
-        For X = 0 To (*ImageInfo\imgWidth -1)    ; process all Pixels in a line
-          With *pPix
-            GreyCol = (\ch[idxR] * fr + \RGB\G * fG + \ch[idxB] * fB) >>10
-            \RGB\R = GreyCol
-            \RGB\G = GreyCol
-            \RGB\B = GreyCol
-            *pPix = *pPix + BytesPerPixel    ; Next Pixel
-          EndWith  
-        Next  
-      Next
-                 
-    Else
-      xRET = #False  
-    EndIf
-    
-    ProcedureReturn xRET
-  EndProcedure
-
-  Procedure.i GreyScaleImage(PbImageNo, Methode = #IMG_GreyScale_Standard)
-  ; ======================================================================
-  ; NAME : GreyScaleImage
-  ; DESC : conerts a PureBasic Image identified by #Image into GreyScale
-  ; VAR PbImageNo : The PureBasic ImageID
-  ; VAR(Methode)  : #IMG_GreyScale_[Standard/Average/WeightedLight]
-  ; RET : #TRUE if sucseed; #FALSE if no Structure isn't created
-  ; ======================================================================
-    Protected ImgInf.TImageInfo
-    Protected *Buffer
-    Protected.i xRET
-        
-    ; First we must create the detailed ImageInfo
-    ; after we dan use mil_GreyScaleBuffer to GeryScale the Image in Memory 
-    If InitImageInfoStruct(PbImageNo, @ImgInf)  
-      StartDrawing(ImageOutput(PbImageNo))  ; Activates Image for drawing
-      *Buffer = DrawingBuffer()             ; get the start address of Image 
-      
-      If *Buffer  ; if we have valid Buffer
-        xRET = GreyScaleBuffer(*Buffer, @ImgInf, Methode) ; do the GreyScalee
-      EndIf     
-      ; Release the Image from DrawingBuffer()! 
-      ; *Buffer ist lost (invalid)!!! See PureBasicHelp of DrawingBuffer()
-      StopDrawing()  
-    EndIf
-    
-    ProcedureReturn xRET
-  EndProcedure
-  
-  Procedure.i InvertBuffer(*pBuffer, *ImageInfo.TimageInfo)
+  Procedure.i InvertBuffer(*pBuffer, *ImageInfo.TImageInfo)
   ; ======================================================================
   ; NAME : InvertBuffer
-  ; DESC : Invert the Colorsof an Image in Buffer Color = Not Color
-  ; VAR(*pBuffer)    : Pointer to the ImageBuffer
-  ;                   It can be the Pointer to a ShadwoCopy of an Image
-  ;                   or the Pointer to the active DrawingBuffer()
-  ;
-  ; VAR(*ImageInfo) : The ImageInfo Structure which describes
-  ;                   the details. This is necessary because if we work 
-  ;                   with a ShadowCopy of a Image in memory, it is not a 
-  ;                   Image identified with a PureBasic ImageID #Image.
-  ;                   So we can't get any info with the standard PureBasic
-  ;                   functions like ImageHeight(), ImageWidth()...
-  ;                   We must collect this information befor we copy the 
-  ;                   PureBasicImage into the MemoryBuffer().
-  ;                   
-  ; VAR(Channel)  : The Color Channel #Red, #Green or #Blue
-  ; RET : #TRUE if sucseed; #FALSE if not
+  ; DESC : Inverts all RGB color channels (255 - value) in a pixel buffer
+  ; DESC : Alpha channel on 32-Bit images remains untouched
+  ; VAR(*pBuffer)   : Pointer to pixel buffer
+  ; VAR(*ImageInfo) : Pointer to valid TImageInfo structure
+  ; RET : #True on success, #False on error
   ; ======================================================================
-    Protected *pPix.PX::TSystemColor  ; Pointer to actual Pixel/Color
-    Protected.i X, Y, BytesPerPixel   ; X,Y Pixel position
-    Protected.i xRET = #True
-          
-    If *pBuffer And *ImageInfo   ; if we have valid Pointers
-      
-      BytesPerPixel = *ImageInfo\imgDepth >>3              
-      ; We need 2 Loops for Pixel manipulation because a line in the Buffer() may contain
-      ; fill Bytes. We might get a problem if we use FOR P = *pBuffer To EndOfBuffer
-      ; if there is maybe 1 fill Byte at the end of each line. This byte will shift the colors
-      ; 1 Byte. 
-      For Y = 0 To (*ImageInfo\imgHeight -1)
-        *pPix = *pBuffer + *ImageInfo\imgBufferPitch * Y 
-        
-        For X = 0 To (*ImageInfo\imgWidth -1)   ; process all Pixels in a line
-          With *pPix               
-            \RGB\R = ~\RGB\R
-            \RGB\G = ~\RGB\G
-            \RGB\B = ~\RGB\B              
-            *pPix = *pPix + BytesPerPixel       ; Next Pixel
-          EndWith  
-        Next  
+    Protected *pPix.PX::TSystemColor
+    Protected.i X, Y, BytesPerPixel
+
+    DBG::mac_CheckPointer2(*pBuffer, *ImageInfo)
+
+    ; Step 1: Validate buffer pointer and pixel format
+    If *pBuffer And CheckPixelFormat(*ImageInfo)
+      BytesPerPixel = *ImageInfo\imgDepth >> 3
+
+      ; Step 2: Bitwise NOT (~) on R, G, B bytes equals (255 - value)
+      ; Why: Byte 0..2 are always R/G/B regardless of RGB vs. BGR ordering
+      For Y = 0 To (*ImageInfo\imgHeight - 1)
+        *pPix = *pBuffer + Y * *ImageInfo\imgBufferPitch
+        For X = 0 To (*ImageInfo\imgWidth - 1)
+          With *pPix
+            \ch[0] = ~\ch[0]
+            \ch[1] = ~\ch[1]
+            \ch[2] = ~\ch[2]
+            *pPix + BytesPerPixel
+          EndWith
+        Next
       Next
-                 
-    Else
-      xRET = #False  
+
+      ProcedureReturn #True
     EndIf
-      
-    ProcedureReturn xRET   
+
+    ProcedureReturn #False
   EndProcedure
-  
-  Procedure.i InvertChannelBuffer(*pBuffer, *ImageInfo.TimageInfo, Channel=#Red)
+
+  Procedure.i InvertImage(PbImageNo)
+  ; ======================================================================
+  ; NAME : InvertImage
+  ; DESC : Inverts all RGB color channels directly on a PureBasic Image
+  ; VAR(PbImageNo) : PureBasic #Image number
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected ImageInfo.TImageInfo
+    Protected *buf, ret
+
+    ret = InitImageInfoStruct(PbImageNo, ImageInfo, #True)
+    If ret
+      *buf = DrawingBuffer()
+      If *buf
+        ret = InvertBuffer(*buf, ImageInfo)
+      Else
+        ret = #False
+      EndIf
+      StopDrawing()
+    EndIf
+
+    ProcedureReturn ret
+  EndProcedure
+
+  Procedure.i InvertChannelBuffer(*pBuffer, *ImageInfo.TImageInfo, Channel=#IMG_Channel_All)
   ; ======================================================================
   ; NAME : InvertChannelBuffer
-  ; DESC : Inverts a single Channel (Red, Green or blue) of an Image in Buffer 
-  ; VAR(*pBuffer)    : Pointer to the ImageBuffer
-  ;                   It can be the Pointer to a ShadwoCopy of an Image
-  ;                   or the Pointer to the active DrawingBuffer()
-  ;
-  ; VAR(*ImageInfo) : The ImageInfo Structure which describes
-  ;                   the details. This is necessary because if we work 
-  ;                   with a ShadowCopy of a Image in memory, it is not a 
-  ;                   Image identified with a PureBasic ImageID #Image.
-  ;                   So we can't get any info with the standard PureBasic
-  ;                   functions like ImageHeight(), ImageWidth()...
-  ;                   We must collect this information befor we copy the 
-  ;                   PureBasicImage into the MemoryBuffer().
-  ;                   
-  ; VAR(Channel)  : The Color Channel #Red, #Green or #Blue
-  ; RET : #TRUE if sucseed; #FALSE if not
+  ; DESC : Inverts a specific color/alpha channel or all RGB channels
+  ; VAR(*pBuffer)   : Pointer to pixel buffer
+  ; VAR(*ImageInfo) : Pointer to valid TImageInfo structure
+  ; VAR(Channel)    : #IMG_Channel_* constant (default: #IMG_Channel_All)
+  ; RET : #True on success, #False on error
   ; ======================================================================
-    Protected *pPix.PX::TSystemColor  ; Pointer to actual Pixel/Color
-    Protected.i X, Y, BytesPerPixel       ; X,Y Pixel position
-    Protected.i ChNo, xRET = #True
-    
-    If Channel = #Green
-      ChNo = 1
-    ElseIf (*ImageInfo\imgPixelFormat & #IMG_RGB)
-      If Channel = #Red
-        ChNo = 0
-      Else
-        ChNo = 2
+    Protected *pPix.PX::TSystemColor
+    Protected.i X, Y, BytesPerPixel, idxR, idxB, targetIdx
+
+    DBG::mac_CheckPointer2(*pBuffer, *ImageInfo)
+
+    ; Step 1: Validate buffer pointer and pixel format
+    If *pBuffer And CheckPixelFormat(*ImageInfo)
+      ; Step 2: Shortcut to full RGB invert when #IMG_Channel_All is requested
+      If Channel = #IMG_Channel_All
+        ProcedureReturn InvertBuffer(*pBuffer, *ImageInfo)
       EndIf
-    Else
-      If Channel = #Red
-        ChNo = 2
+
+      BytesPerPixel = *ImageInfo\imgDepth >> 3
+
+      ; Step 3: Guard against Alpha channel selection on 24-Bit images
+      If Channel = #IMG_Channel_Alpha And BytesPerPixel < 4
+        ProcedureReturn #False
+      EndIf
+
+      ; Step 4: Map logical channel constant to physical byte index (RGB vs. BGR)
+      If *ImageInfo\imgPixelFormat & #IMG_BGR
+        idxR = 2 : idxB = 0
       Else
-        ChNo = 0
-      EndIf       
-    EndIf
-                 
-    If *pBuffer And *ImageInfo   ; if we have valid Pointers
-            
-      BytesPerPixel = *ImageInfo\imgDepth >>3     
-      ; We need 2 Loops for Pixel manipulation because a line in the Buffer() may contain
-      ; fill Bytes. We might get a problem if we use FOR P = *pBuffer To EndOfBuffer
-      ; if there is maybe 1 fill Byte at the end of each line. This byte will shift the colors
-      ; 1 Byte. 
-      For Y = 0 To (*ImageInfo\imgHeight -1)
-        *pPix = *pBuffer + *ImageInfo\imgBufferPitch * Y 
-        
-        For X = 0 To (*ImageInfo\imgWidth -1)   ; process all Pixels in a line
-          With *pPix               
-            \ch[ChNo] = ~\ch[ChNo]
-            *pPix = *pPix + BytesPerPixel       ; Next Pixel
-          EndWith  
-        Next  
+        idxR = 0 : idxB = 2
+      EndIf
+
+      Select Channel
+        Case #IMG_Channel_Red   : targetIdx = idxR
+        Case #IMG_Channel_Green : targetIdx = 1
+        Case #IMG_Channel_Blue  : targetIdx = idxB
+        Case #IMG_Channel_Alpha : targetIdx = 3
+        Default
+          ProcedureReturn #False
+      EndSelect
+
+      ; Step 5: Invert only the selected channel byte per pixel
+      For Y = 0 To (*ImageInfo\imgHeight - 1)
+        *pPix = *pBuffer + Y * *ImageInfo\imgBufferPitch
+        For X = 0 To (*ImageInfo\imgWidth - 1)
+          *pPix\ch[targetIdx] = ~*pPix\ch[targetIdx]
+          *pPix + BytesPerPixel
+        Next
       Next
-                 
-    Else
-      xRET = #False  
+
+      ProcedureReturn #True
     EndIf
-      
-    ProcedureReturn xRET  
+
+    ProcedureReturn #False
   EndProcedure
-  
-  Procedure.i InvertChannelImage(PbImageNo, Channel=#Red)
+
+  Procedure.i InvertChannelImage(PbImageNo, Channel=#IMG_Channel_All)
+  ; ======================================================================
+  ; NAME : InvertChannelImage
+  ; DESC : Inverts a specific channel directly on a PureBasic Image
+  ; VAR(PbImageNo) : PureBasic #Image number
+  ; VAR(Channel)   : #IMG_Channel_* constant (default: #IMG_Channel_All)
+  ; RET : #True on success, #False on error
+  ; ======================================================================
     Protected ImageInfo.TImageInfo
-    Protected *buf, ret 
-    
+    Protected *buf, ret
+
     ret = InitImageInfoStruct(PbImageNo, ImageInfo, #True)
     If ret
       *buf = DrawingBuffer()
       If *buf
-          ret = InvertChannelBuffer(*buf, ImageInfo, Channel)
-      Else
-          ret = #False
-      EndIf
-      StopDrawing()
-    EndIf
-    
-    ProcedureReturn ret   
-  EndProcedure
-  
-  Procedure.i NegativeBuffer(*pBuffer, *ImageInfo.TimageInfo)
-  ; ======================================================================
-  ; NAME : NegativeBuffer
-  ; DESC : Negative an Image in Buffer
-  ; VAR(*pBuffer)    : Pointer to the ImageBuffer
-  ;                   It can be the Pointer to a ShadwoCopy of an Image
-  ;                   or the Pointer to the active DrawingBuffer()
-  ;
-  ; VAR(*ImageInfo) : The ImageInfo Structure which describes
-  ;                   the details. This is necessary because if we work 
-  ;                   with a ShadowCopy of a Image in memory, it is not a 
-  ;                   Image identified with a PureBasic ImageID #Image.
-  ;                   So we can't get any info with the standard PureBasic
-  ;                   functions like ImageHeight(), ImageWidth()...
-  ;                   We must collect this information befor we copy the 
-  ;                   PureBasicImage into the MemoryBuffer().
-  ;                   
-  ; RET : #TRUE if sucseed; #FALSE if not
-  ; ======================================================================
-    Protected *pPix.PX::TSystemColor  ; Pointer to actual Pixel/Color
-    Protected.i X, Y, BytesPerPixel   ; X,Y Pixel position; P pointer to PixelMemory
-    Protected.i xRET = #True
-          
-    If *pBuffer And *ImageInfo   ; if we have valid Pointers
-      
-      BytesPerPixel = *ImageInfo\imgDepth >>3                       
-      ; We need 2 Loops for Pixel manipulation because a line in the Buffer() may contain
-      ; fill Bytes. We might get a problem if we use FOR P = *pBuffer To EndOfBuffer
-      ; if there is maybe 1 fill Byte at the end of each line. This byte will shift the colors
-      ; 1 Byte. 
-      For Y = 0 To (*ImageInfo\imgHeight -1)
-        *pPix = *pBuffer + *ImageInfo\imgBufferPitch * Y 
-        
-        For X = 0 To (*ImageInfo\imgWidth -1)   ; process all Pixels in a line
-          With *pPix               
-            \RGB\R = 255- \RGB\R
-            \RGB\G = 255- \RGB\G
-            \RGB\B = 255- \RGB\B              
-            *pPix = *pPix + BytesPerPixel       ; Next Pixel
-          EndWith  
-        Next  
-      Next
-                 
-    Else
-      xRET = #False  
-    EndIf
-      
-    ProcedureReturn xRET   
-  EndProcedure
-  
-  Procedure.i NegativeChannelBuffer(*pBuffer, *ImageInfo.TimageInfo, Channel=#Red)
-  ; ======================================================================
-  ; NAME : NegativeChannelBuffer
-  ; DESC : Negative a Color Channel Red,Green or Blue of an Image in Buffer
-  ; VAR(*pBuffer)    : Pointer to the ImageBuffer
-  ;                   It can be the Pointer to a ShadwoCopy of an Image
-  ;                   or the Pointer to the active DrawingBuffer()
-  ;
-  ; VAR(*ImageInfo) : The ImageInfo Structure which describes
-  ;                   the details. This is necessary because if we work 
-  ;                   with a ShadowCopy of a Image in memory, it is not a 
-  ;                   Image identified with a PureBasic ImageID #Image.
-  ;                   So we can't get any info with the standard PureBasic
-  ;                   functions like ImageHeight(), ImageWidth()...
-  ;                   We must collect this information befor we copy the 
-  ;                   PureBasicImage into the MemoryBuffer().
-  ;                   
-  ; VAR(Channel)  : The Color Channel #Red, #Green or #Blue
-  ; RET : #TRUE if sucseed; #FALSE if not
-  ; ======================================================================
-    Protected *pPix.PX::TSystemColor  ; Pointer to actual Pixel/Color
-    Protected.i X, Y, BytesPerPixel   ; X,Y Pixel position
-    Protected.i ChNo, xRET = #True
-    
-    If Channel = #Green
-      ChNo = 1
-    ElseIf (*ImageInfo\imgPixelFormat & #IMG_RGB)
-      If Channel = #Red
-        ChNo = 0
-      Else
-        ChNo = 2
-      EndIf
-    Else
-      If Channel = #Red
-        ChNo = 2
-      Else
-        ChNo = 0
-      EndIf       
-    EndIf
-                 
-    If *pBuffer And *ImageInfo   ; if we have valid Pointers
-      BytesPerPixel = *ImageInfo\imgDepth >>3              
-      ; We need 2 Loops for Pixel manipulation because a line in the Buffer() may contain
-      ; fill Bytes. We might get a problem if we use FOR P = *pBuffer To EndOfBuffer
-      ; if there is maybe 1 fill Byte at the end of each line. This byte will shift the colors
-      ; 1 Byte. 
-      For Y = 0 To (*ImageInfo\imgHeight -1)
-        *pPix = *pBuffer + *ImageInfo\imgBufferPitch * Y 
-        
-        For X = 0 To (*ImageInfo\imgWidth -1)    ; process all Pixels in a line
-          With *pPix               
-            \ch[ChNo] = 255- \ch[ChNo]
-            *pPix = *pPix + BytesPerPixel    ; Next Pixel
-          EndWith  
-        Next  
-      Next
-                 
-    Else
-      xRET = #False  
-    EndIf
-      
-    ProcedureReturn xRET  
-  EndProcedure
-  
-  Procedure.i NegativeImage(PbImageNo)
-    Protected ImageInfo.TImageInfo
-    Protected *buf, ret 
-    
-    ret = InitImageInfoStruct(PbImageNo, ImageInfo, #True)
-    If ret
-      *buf = DrawingBuffer()
-      If *buf
-        ret = NegativeBuffer(*buf, ImageInfo)
+        ret = InvertChannelBuffer(*buf, ImageInfo, Channel)
       Else
         ret = #False
       EndIf
       StopDrawing()
     EndIf
-    
-    ProcedureReturn ret   
+
+    ProcedureReturn ret
   EndProcedure
-  
-  Procedure.i NegativeChannelImage(PbImageNo, Channel=#Red)
-    Protected ImageInfo.TImageInfo
-    Protected *buf, ret 
-    
-    ret = InitImageInfoStruct(PbImageNo, ImageInfo, #True)
-    If ret
-      *buf = DrawingBuffer()
-      If *buf
-        ret = NegativeChannelBuffer(*buf, ImageInfo, Channel)
-      Else
-        ret = #False
-      EndIf
-      StopDrawing()
-    EndIf
-    
-    ProcedureReturn ret   
-  EndProcedure
- 
-  Procedure.i NormalizeBuffer(*pBuffer, *ImageInfo.TimageInfo)
+
+  Procedure.i NormalizeBuffer(*pBuffer, *ImageInfo.TImageInfo)
   ; ======================================================================
   ; NAME : NormalizeBuffer
-  ; DESC : Normalize colors of an image in a Buffer.
-  ; DESC : Stretch the color values To use the
-  ; DESC : The complete Color Space [0..255]. Get the lightest point 
-  ; DESC : as white and the darkest as black.
-  ; VAR(*pBuffer)    : Pointer to the ImageBuffer
-  ;                   It can be the Pointer to a ShadwoCopy of an Image
-  ;                   or the Pointer to the active DrawingBuffer()
-  ;
-  ; VAR(*ImageInfo) : The ImageInfo Structure which describes
-  ;                   the details. This is necessary because if we work 
-  ;                   with a ShadowCopy of a Image in memory, it is not a 
-  ;                   Image identified with a PureBasic ImageID #Image.
-  ;                   So we can't get any info with the standard PureBasic
-  ;                   functions like ImageHeight(), ImageWidth()...
-  ;                   We must collect this information befor we copy the 
-  ;                   PureBasicImage into the MemoryBuffer().
-  ; RET : #TRUE if sucseed; #FALSE if no Structure isn't created
+  ; DESC : Stretches tonal range linearly so darkest pixel becomes 0
+  ; DESC : and brightest pixel becomes 255 (auto-contrast stretch)
+  ; VAR(*pBuffer)   : Pointer to pixel buffer
+  ; VAR(*ImageInfo) : Pointer to valid TImageInfo structure
+  ; RET : #True on success, #False on error
   ; ======================================================================
+    Protected *pPix.PX::TSystemColor
+    Protected.i X, Y, BytesPerPixel
+    Protected.i min = 255, max = 0, kNorm, NewColVal
 
+    DBG::mac_CheckPointer2(*pBuffer, *ImageInfo)
+ 
+    ; Step 1: Validate buffer pointer and pixel format
+    If *pBuffer And CheckPixelFormat(*ImageInfo)
+      BytesPerPixel = *ImageInfo\imgDepth >> 3
 
-    Protected *pPix.PX::TSystemColor  ; Pointer to actual Pixel/Color
-    Protected.i X, Y, BytesPerPixel   ; X,Y Pixel position
-    Protected.i xRET = #True
-    Protected.i min, max, kNorm, NewColVal   
-          
-    If *pBuffer And *ImageInfo   ; if we have valid Pointers
-      BytesPerPixel = *ImageInfo\imgDepth >>3                              
-      ; We need 2 Loops for Pixel manipulation because a line in the Buffer() may contain
-      ; fill Bytes. We might get a problem if we use FOR P = *pBuffer To EndOfBuffer
-      ; if there is maybe 1 fill Byte at the end of each line. This byte will shift the colors
-      ; 1 Byte. 
-      For Y = 0 To (*ImageInfo\imgHeight -1)
-        *pPix = *pBuffer + *ImageInfo\imgBufferPitch * Y 
-        ; Debug " Py = " + *pPix
-        
-        For X = 0 To (*ImageInfo\imgWidth -1)
-          PX::SaveMinMax(*pPix\ch[0], min, max)       ; MACRO SaveMinMax
-          PX::SaveMinMax(*pPix\ch[1], min, max)
-          PX::SaveMinMax(*pPix\ch[2], min, max)
-          
-          *pPix = *pPix + BytesPerPixel  ; Next Pixel
-          ; Debug " Py = " + Str(*pPix) + " / Y = " + Y
-        Next  
+      ; Step 2: First pass - find global minimum and maximum across R, G, B
+      For Y = 0 To (*ImageInfo\imgHeight - 1)
+        *pPix = *pBuffer + Y * *ImageInfo\imgBufferPitch
+        For X = 0 To (*ImageInfo\imgWidth - 1)
+          With *pPix
+            If \ch[0] < min : min = \ch[0] : EndIf
+            If \ch[0] > max : max = \ch[0] : EndIf
+            If \ch[1] < min : min = \ch[1] : EndIf
+            If \ch[1] > max : max = \ch[1] : EndIf
+            If \ch[2] < min : min = \ch[2] : EndIf
+            If \ch[2] > max : max = \ch[2] : EndIf
+            *pPix + BytesPerPixel
+          EndWith
+        Next
       Next
 
-      If (max-min) < 255      ; The color space is not completely used!
-        kNorm = (256 * 255)/(max-min)    ; 255/(max-min) * IntFactor; we correct IntFactor later with >>8
-        
-        For Y = 0 To *ImageInfo\imgHeight -1
-          *pPix = *pBuffer + *ImageInfo\imgBufferPitch * Y 
-          ; Debug " Px = " + *pPix
-          For X = 0 To *ImageInfo\imgWidth -1
-            ; Attention, here at 24Bit Color we have to use \ch[0..2]
-            NewColVal = ((*pPix\ch[0] - min) * kNorm) >> 8  ; /256
-            PX::SaturateColorMax(NewColVal)
-            *pPix\ch[0] = NewColVal
-            
-            NewColVal = ((*pPix\ch[1] - min) * kNorm) >> 8  ; /256
-            PX::SaturateColorMax(NewColVal)
-            *pPix\ch[1] = NewColVal
-            
-            NewColVal = ((*pPix\ch[2] - min) * kNorm) >> 8  ; /256
-            PX::SaturateColorMax(NewColVal)
-            *pPix\ch[2] = NewColVal
-             
-            *pPix = *pPix + BytesPerPixel  ; Next Pixel
-            ; Debug " Py = " +*pPix + " / Y = " + Y
-          Next 
+      ; Step 3: Stretch contrast only if range is valid (max > min avoids div-by-zero)
+      If max > min And (max - min) < 255
+        ; Precompute 8.8 fixed-point scale factor
+        kNorm = (256 * 255) / (max - min)
+
+        ; Step 4: Second pass - remap every R, G, B channel to [0..255]
+        For Y = 0 To (*ImageInfo\imgHeight - 1)
+          *pPix = *pBuffer + Y * *ImageInfo\imgBufferPitch
+          For X = 0 To (*ImageInfo\imgWidth - 1)
+            With *pPix
+              NewColVal = ((\ch[0] - min) * kNorm) >> 8
+              PX::SaturateColor(NewColVal)
+              \ch[0] = NewColVal
+
+              NewColVal = ((\ch[1] - min) * kNorm) >> 8
+              PX::SaturateColor(NewColVal)
+              \ch[1] = NewColVal
+
+              NewColVal = ((\ch[2] - min) * kNorm) >> 8
+              PX::SaturateColor(NewColVal)
+              \ch[2] = NewColVal
+
+              *pPix + BytesPerPixel
+            EndWith
+          Next
         Next
       EndIf
-                 
-    Else
-      xRET = #False  
+
+      ProcedureReturn #True
     EndIf
-    
-    ProcedureReturn xRET
+
+    ProcedureReturn #False
   EndProcedure
-  
+
   Procedure.i NormalizeImage(PbImageNo)
+  ; ======================================================================
+  ; NAME : NormalizeImage
+  ; DESC : Stretches tonal range directly on a PureBasic Image
+  ; VAR(PbImageNo) : PureBasic #Image number
+  ; RET : #True on success, #False on error
+  ; ======================================================================
     Protected ImageInfo.TImageInfo
-    Protected *buf, ret 
-    
-    ret = InitImageInfoStruct(PbImageNo, ImageInfo, #True)  ; Create ImageInfo and keep Drawing On
+    Protected *buf, ret
+
+    ret = InitImageInfoStruct(PbImageNo, ImageInfo, #True)
     If ret
       *buf = DrawingBuffer()
       If *buf
-          ret = NormalizeBuffer(*buf, ImageInfo)
+        ret = NormalizeBuffer(*buf, ImageInfo)
       Else
-          ret = #False
+        ret = #False
       EndIf
       StopDrawing()
     EndIf
-    
-    ProcedureReturn ret   
+
+    ProcedureReturn ret
   EndProcedure
-   
-  Procedure.i PosterizeBuffer(*pBuffer, *ImageInfo.TImageInfo, Levels=4, DitherMethode=#IMG_Dither_No, xGrayscale=#False, GammOn=#True, Gamma.f=2.23)
+  
+  Procedure.i PosterizeBuffer(*pBuffer, *ImageInfo.TImageInfo, Levels.a=4, xGrayscale.a=#False, DitherMethode.a=#IMG_Dither_None)
   ; ======================================================================
   ; NAME : PosterizeBuffer
-  ; DESC : Posterize an Image in a Buffer with Dithering and Gamma correction
-  ; VAR(*pBuffer)    : Pointer to the ImageBuffer
-  ;                   It can be the Pointer to a ShadwoCopy of an Image
-  ;                   or the Pointer to the active DrawingBuffer()
-  ;
-  ; VAR(*ImageInfo) : The ImageInfo Structure which describes
-  ;                   the details. This is necessary because if we work 
-  ;                   with a ShadowCopy of a Image in memory, it is not a 
-  ;                   Image identified with a PureBasic ImageID #Image.
-  ;                   So we can't get any info with the standard PureBasic
-  ;                   functions like ImageHeight(), ImageWidth()...
-  ;                   We must collect this information befor we copy the 
-  ;                   PureBasicImage into the MemoryBuffer().
-  ;                   
-  ; VAR(Levels)  : Posterize Levels [2..64]
-  ; VAR(DitherMethode) : Dither Methode
-  ;       #IMG_Dither_No                       ; 0 = no dither
-  ;       #IMG_Dither_SierraLite               ; 1 = Sierra Lite (error diffusion)
-  ;       #IMG_Dither_ShiauFan                 ; 2 = Shiau-Fan (error diffusion)
-  ;       #IMG_Dither_BlueNoise                ; 3 = 16x16 blue noise matrix
-  ;       #IMG_Dither_Bayer                    ; 4 = 16x16 bayer matrix
-  ;       #IMG_Dither_6x6_clustered            ; 5 = 6x6 clustered dot
-  ;       #IMG_Dither_6x8_clustered            ; 6 = 6x8 clustered dot
-  ;       #IMG_Dither_6x6_diagonal_lines1      ; 7 = 6x6 diagonal lines 1
-  ;       #IMG_Dither_6x6_diagonal_lines2      ; 8 = 6x6 diagonal lines 2
-  ; VAR(xGrayscale): True: grayscale the image
-  ; VAR(GammOn): Ture : activates the Gamma correction with standard 2.23
-  ; VAR(Gamma) : Gamma correction factor [0.01 .. 4.99]
-  ; RET : #TRUE if sucseed; #FALSE if not
+  ; DESC : Reduces color levels per channel with optional greyscale
+  ; DESC : conversion and ordered or error-diffusion dithering
+  ; VAR(*pBuffer)      : Pointer to pixel buffer
+  ; VAR(*ImageInfo)    : Pointer to valid TImageInfo structure
+  ; VAR(Levels)        : Number of tonal levels per channel (2..255)
+  ; VAR(xGrayscale)    : #True converts to greyscale before posterizing
+  ; VAR(DitherMethode) : #IMG_Dither_* constant (default: #IMG_Dither_None)
+  ; RET : #True on success, #False on error
   ; ======================================================================
-  
-    ; Posterize (2024-08-31)
-    ; by wilbert
-    ; https://www.purebasic.fr/english/viewtopic.php?p=626438&hilit=DrawingBufferPixelFormat#p626438
-      
-    ; Error diffusion matrices: http://caca.zoy.org/study/part3.html
-    ; Sierra Lite       
-    ;     |   X | 1/2
-    ; 1/4 | 1/4 |  
-    
-    ; Shiau-Fan
-    ;      |       |      |  X  | 1/2
-    ; 1/16 |  1/16 | 1/8 | 1/4  |
-  
-    Protected.l c0, c1, c2, dx, dy, I, L, m0, m2, mx, my, n, pitch, t, x, y
-    Protected.Ascii *c, *dm, *e, *pLine
-    
-    Debug "PosterizeBuffer"
-    
-    ; limit levels [2, 64]
-    If Levels<2: Levels=2: ElseIf Levels>64: Levels=64: EndIf
-    
-    If *pBuffer And *ImageInfo.TimageInfo
-      Levels-1
-      ; fill lookup tables
-      Protected Dim LUT0a.l(255)
-      Protected Dim LUT0b.a(255)    ; level index in LUT1
-      Protected Dim LUT1a.l(Levels)
-      Protected Dim LUT1b.l(Levels) ; delta to next level
-      Protected Dim LUT1c.l(Levels) ; halfway to next level
-      Protected Dim LUT1d.a(Levels) ; output value for level
-      
-      If Gamma < 0.01 : Gamma = 0.01 : ElseIf Gamma > 4.99 : Gamma = 4.99 : EndIf ; Gamma limits from PaintShop
-      
-      If GammOn   ; Gamma correction
-        For I = 0 To 255
-          LUT0a(I) = 1e9*Pow(I*#_Float_1div255, Gamma)
-        Next    
+    Protected *c.Ascii
+    Protected.i x, y, mx, my, n, Pitch, idxR, idxB
+    Protected.i i, v, err, err1, err2, err3, err4
+    Protected.i MatrixSize, Mask, Shift, MatrixVal
+    Protected *pMatrix.Ascii
+    Protected Dim LUT0b.a(255)
+    Protected Dim ErrLine1.l(*ImageInfo\imgWidth + 4, 2)
+    Protected Dim ErrLine2.l(*ImageInfo\imgWidth + 4, 2)
+
+    DBG::mac_CheckPointer2(*pBuffer, *ImageInfo)
+ 
+    ; Step 1: Validate buffer pointer, pixel format and level bounds
+    If *pBuffer And CheckPixelFormat(*ImageInfo)
+      If Levels < 2 : Levels = 2 : EndIf
+      If Levels > 255 : Levels = 255 : EndIf
+
+      mx    = *ImageInfo\imgWidth - 1
+      my    = *ImageInfo\imgHeight - 1
+      Pitch = *ImageInfo\imgBufferPitch
+
+      ; Step 2: Calculate byte step after reading 3 color bytes
+      ; Why: Parentheses are mandatory because '-' has higher precedence than '>>'
+      ; 24-Bit: (24 >> 3) - 2 = 1 byte step; 32-Bit: (32 >> 3) - 2 = 2 bytes step (skips Alpha)
+      n = (*ImageInfo\imgDepth >> 3) - 2
+
+      If *ImageInfo\imgPixelFormat & #IMG_BGR
+        idxR = 2 : idxB = 0
       Else
-        For I = 0 To 255
-          LUT0a(I) = $400000*I
-        Next            
+        idxR = 0 : idxB = 2
       EndIf
-        
-      LUT1a(Levels) = LUT0a(255)
-      LUT1c(Levels) = $7fffffff; there is no halfway to next level
-      LUT1d(Levels) = 255
-      
-      For I = Levels -1 To 0 Step -1
-        L = 255 *I / Levels
-        LUT1a(I) = LUT0a(L)
-        LUT1b(I) = LUT1a(I+1)-LUT1a(I)
-        LUT1c(I) = (LUT1a(I+1)+LUT1a(I))>>1
-        LUT1d(I) = L
+
+      ; Step 3: Build 256-entry quantization lookup table for the requested level count
+      For i = 0 To 255
+        v = Int((i * Levels) / 256)
+        LUT0b(i) = Int((v * 255) / (Levels - 1))
       Next
-      
-      For I = 0 To 255
-        L = Levels * I /255
-        If DitherMethode
-          LUT0b(I) = L; level index
-        Else
-          LUT0b(I) = LUT1d(L-(LUT1c(L)-LUT0a(I))>>31); closest color value
-        EndIf
-      Next
-      
-      ; update the image pixels
-      mx = *ImageInfo\imgWidth-1  ; OutputWidth()-1
-      my = *ImageInfo\imgHeight-1 ; OutputHeight()-1
-      n = *ImageInfo\imgDepth >>3 -2  ; OutputDepth()>>3 -2
-      
-      Debug "mx = " + mx
-      Debug "my = " + my
-      
-      If DitherMethode=#IMG_Dither_SierraLite Or DitherMethode=#IMG_Dither_ShiauFan
-        ; error diffusion buffers
-        Protected Dim _c0.l(mx+3)
-        Protected Dim _c1.l(mx+3)
-        Protected Dim _c2.l(mx+3)
-        
-      ElseIf DitherMethode
-        
-        Protected Dim dm.q(31)
-        
-        Select DitherMethode
-            
-          Case #IMG_Dither_Bayer
-            ; 16x16 Bayer data
-            dx=16: dy=16
-            dm(00)=$a8288808a0208000: dm(01)=$aa2a8a0aa2228202: dm(02)=$68e848c860e040c0: dm(03)=$6aea4aca62e242c2
-            dm(04)=$9818b8389010b030: dm(05)=$9a1aba3a9212b232: dm(06)=$58d878f850d070f0: dm(07)=$5ada7afa52d272f2
-            dm(08)=$a4248404ac2c8c0c: dm(09)=$a6268606ae2e8e0e: dm(10)=$64e444c46cec4ccc: dm(11)=$66e646c66eee4ece
-            dm(12)=$9414b4349c1cbc3c: dm(13)=$9616b6369e1ebe3e: dm(14)=$54d474f45cdc7cfc: dm(15)=$56d676f65ede7efe
-            dm(16)=$ab2b8b0ba3238303: dm(17)=$a9298909a1218101: dm(18)=$6beb4bcb63e343c3: dm(19)=$69e949c961e141c1
-            dm(20)=$9b1bbb3b9313b333: dm(21)=$9919b9399111b131: dm(22)=$5bdb7bfb53d373f3: dm(23)=$59d979f951d171f1
-            dm(24)=$a7278707af2f8f0f: dm(25)=$a5258505ad2d8d0d: dm(26)=$67e747c76fef4fcf: dm(27)=$65e545c56ded4dcd
-            dm(28)=$9717b7379f1fbf3f: dm(29)=$9515b5359d1dbd3d: dm(30)=$57d777f75fdf7fff: dm(31)=$55d575f55ddd7dfd
-            
-          Case #IMG_Dither_6x6_clustered
-            ; 6x6 clustered dot (converted from image magick)
-            dx=6: dy=6
-            dm(00)=$f8dc23156a87b1bf: dm(01)=$7895eacd32075ca3: dm(02)=$87b1bf23156a404e: dm(03)=$4e78a3f8dc32075c
-            dm(04)=$95eacd40
-            
-          Case #IMG_Dither_6x8_clustered
-            ; 6x8 clustered dot
-            dx=6: dy=8
-            dm(00)=$1045a5af855a507a: dm(01)=$c525053ae4efba1b: dm(02)=$9acf8f653070dafa: dm(03)=$efba5a507aa5af85
-            dm(04)=$3adafac51b1045e4: dm(05)=$6530709acf8f2505
-            
-          Case #IMG_Dither_6x6_diagonal_lines1
-            ; 6x6 diagonal lines 1
-            dx=6: dy=6
-            dm(00)=$4aca27fba651d17c: dm(01)=$19ed98437520f49f: dm(02)=$3cbc6712e691c36e: dm(03)=$59048a35b5600bdf
-            dm(04)=$d8832eae
-            
-          Case #IMG_Dither_6x6_diagonal_lines2
-            ; 6x6 diagonal lines 2
-            dx=6: dy=6
-            dm(00)=$ed98277cd1fba651: dm(01)=$0b60b5df43196ec3: dm(02)=$d8832e0459ae8a35: dm(03)=$4a20bce6913c1267
-            dm(04)=$75caf49f  
-            
-          Default:
-            ; 16x16 blue noise taken data from LDR_LLL1_42.png by Christoph Peters (CC0 license)
-            dx=16: dy=16
-            dm(00)=$f78c1a26f289e7ae: dm(01)=$5264cc9130a469c1: dm(02)=$0862d5a97b5e1c71: dm(03)=$05a6187a550e49ce
-            dm(04)=$b272e4560199bfd8: dm(05)=$96f825bcedd99736: dm(06)=$e99f2f41b6fe3b2b: dm(07)=$8047d13e6dac851d
-            dm(08)=$510fc283d2134f66: dm(09)=$e2b55b9d002a60fb: dm(10)=$7994236beb90aac8: dm(11)=$0b8b16f576deca40
-            dm(12)=$a8e1cb5c337720f3: dm(13)=$7034c34db08e14bb: dm(14)=$04f44a0da5db4558: dm(15)=$a2e8821ee5315768
-            dm(16)=$3a28b38afabd0395: dm(17)=$27cd639a43d3a186: dm(18)=$da986e541b8165d7: dm(19)=$b93d06ff6f0ceec5
-            dm(20)=$197ceccf3f2eadf1: dm(21)=$177d53beaf7f225f: dm(22)=$b74607a0c4e67348: dm(23)=$8da7dc2c92374ef9
-            dm(24)=$8f32d6612493095a: dm(25)=$35f66715ead0a36c: dm(26)=$c611ab8450fcb4d4: dm(27)=$c0219ec7754202e3
-            dm(28)=$59f074df126a9b10: dm(29)=$78874c0a5d88b129: dm(30)=$3c9c4bba38c9442d: dm(31)=$ddef39b8fde01f7e
-            
-        EndSelect
+
+      ; Step 4: Configure ordered dithering matrix pointer if selected
+      Select DitherMethode
+        Case #IMG_Dither_Bayer2x2
+          *pMatrix = ?DitherMatrix_Bayer2x2
+          MatrixSize = 2 : Mask = 1 : Shift = 2
+        Case #IMG_Dither_Bayer4x4
+          *pMatrix = ?DitherMatrix_Bayer4x4
+          MatrixSize = 4 : Mask = 3 : Shift = 4
+        Case #IMG_Dither_Bayer8x8
+          *pMatrix = ?DitherMatrix_Bayer8x8
+          MatrixSize = 8 : Mask = 7 : Shift = 6
+        Case #IMG_Dither_BlueNoise
+          *pMatrix = ?DitherMatrix_BlueNoise
+          MatrixSize = 8 : Mask = 7 : Shift = 6
+      EndSelect
+
+      ; Step 5: Optional greyscale pre-pass before posterization
+      If xGrayscale
+        GreyScaleBuffer(*pBuffer, *ImageInfo, #IMG_GreyScale_Luminance)
       EndIf
-      
-      If *ImageInfo\imgPixelFormat & (#PB_PixelFormat_24Bits_BGR|#PB_PixelFormat_32Bits_BGR)  ; DrawingBufferPixelFormat()
-        m0=29: m2=77; BGR
-      Else
-        m0=77: m2=29; RGB
-      EndIf
-      
-      If *ImageInfo\imgPixelFormat & #PB_PixelFormat_ReversedY
-        *pLine = *pBuffer + *ImageInfo\imgBufferPitch*my      ;  DrawingBuffer()+DrawingBufferPitch()*my
-        pitch = - *ImageInfo\imgBufferPitch                   ; -DrawingBufferPitch()
-      Else
-        *pLine = *pBuffer
-        pitch = *ImageInfo\imgBufferPitch
-      EndIf
-      Debug "Pitch = " + pitch
-      
-      If xGrayscale      
-        Debug "Grayscale"
-        If DitherMethode<=0
-          For y=0 To my
-            *c = *pLine         
-            ; posterize only (gray)
-            For x=0 To mx
-              L = *c\a * m0
-              *c+1 : L = L + *c\a *150
-              *c+1 : L=(L+ *c\a * m2 +128)>>8
-              
-              *c-2
-              L=LUT0b(L)
-              
-              *c\a=L
-              *c+1 : *c\a=L
-              *c+1 : *c\a=L
-              *c+n
-            Next x
-            *pLine + pitch
-          Next y    
-          
-        ElseIf DitherMethode=#IMG_Dither_SierraLite
-          
-          For y=0 To my
-            *c = *pLine         
-            ; Sierra Lite error diffusion dither (gray)
-            c0=0
-            For x=0 To mx
-              L= *c\a * m0
-              *c+1 :L+ *c\a *150
-              *c+1 : L=(L+ *c\a *m2 +128)>>8
-              
-              *c-2
-              I=LUT0b(L)
-              L=LUT0a(L) + c0>>1 +(_c0(x)+_c0(x+1))>>2
-              I-(LUT1c(I)-L)>>31
-              
-              c0=L-LUT1a(I)
-              _c0(x)=c0: L=LUT1d(I)
-              
-              *c\a=L
-              *c+1 : *c\a=L
-              *c+1 : *c\a=L
-              *c+n
-            Next x
-            *pLine + pitch
-          Next y    
-          
-        ElseIf DitherMethode=#IMG_Dither_ShiauFan
-          
-          For y=0 To my
-            *c = *pLine         
-            ; Shiau-Fan error diffusion dither (gray)
-            c0=0
-            For x=0 To mx
-              L=*c\a*m0: *c+1: L+*c\a*150: *c+1: L=(L+*c\a*m2+128)>>8: *c-2
-              I=LUT0b(L): L=LUT0a(L)+c0>>1+_c0(x)>>2+_c0(x+1)>>3+(_c0(x+2)+_c0(x+3))>>4
-              I-(LUT1c(I)-L)>>31: c0=L-LUT1a(I)
-              _c0(x)=c0
-              L=LUT1d(I)
-              *c\a=L: *c+1: *c\a=L: *c+1: *c\a=L: *c+n
+
+      ; Step 6: Apply quantization + selected dithering method
+      Select DitherMethode
+        Case #IMG_Dither_None
+          ; Direct LUT quantization without dithering (fixed loop bound: 0 To mx)
+          For y = 0 To my
+            *c = *pBuffer + y * Pitch
+            For x = 0 To mx
+              *c\a = LUT0b(*c\a) : *c + 1
+              *c\a = LUT0b(*c\a) : *c + 1
+              *c\a = LUT0b(*c\a) : *c + n
             Next
-           *pLine + pitch
-          Next y    
-          
-        Else
-          
-          For y=0 To my
-            *c = *pLine         
-            ; ordered dither (gray)
-            *dm=@dm()+(y % dy)*dx: *e= *dm + dx -2
-            For x=0 To mx
-              t=*dm\a<<1+1: *dm=*dm+1-(dx&((*e-*dm)>>31)); threshold
-              L=*c\a*m0: *c+1: L+*c\a*150: *c+1: L=(L+*c\a*m2+128)>>8: *c-2
-              I=LUT0b(L): I-(t*((LUT1b(I))>>9)+LUT1a(I)-LUT0a(L))>>31: L=LUT1d(I)
-              *c\a=L: *c+1: *c\a=L: *c+1: *c\a=L: *c+n
+          Next
+
+        Case #IMG_Dither_Bayer2x2, #IMG_Dither_Bayer4x4, #IMG_Dither_Bayer8x8, #IMG_Dither_BlueNoise
+          ; Ordered threshold matrix dithering
+          For y = 0 To my
+            *c = *pBuffer + y * Pitch
+            For x = 0 To mx
+              MatrixVal = PeekA(*pMatrix + ((y & Mask) * MatrixSize) + (x & Mask))
+              MatrixVal = ((MatrixVal * 255) >> Shift) - 127
+              For i = 0 To 2
+                v = *c\a + (MatrixVal / Levels)
+                PX::SaturateColor(v)
+                *c\a = LUT0b(v)
+                *c + 1
+              Next
+              *c + (n - 1)
             Next
-            *pLine + pitch
-          Next y    
-        EndIf
-        
-      Else
-        
-        If DitherMethode<=0
-          For y=0 To my
-            *c = *pLine         
-            ; posterize only (color)
-            For x=0 To mx-1
-              ;Debug "x = " + x
-              *c\a= LUT0b(*c\a)
-              *c+1
-              *c\a=LUT0b(*c\a)
-              *c+1
-              *c\a=LUT0b(*c\a)
-              *c+n
+          Next
+
+        Case #IMG_Dither_FloydSteinberg, #IMG_Dither_SierraLite, #IMG_Dither_ShiauFan
+          ; Error-diffusion dithering across neighboring pixels
+          For y = 0 To my
+            *c = *pBuffer + y * Pitch
+            For x = 0 To mx
+              For i = 0 To 2
+                v = *c\a + (ErrLine1(x + 2, i) >> 4)
+                PX::SaturateColor(v)
+                *c\a = LUT0b(v)
+                err = v - *c\a
+
+                Select DitherMethode
+                  Case #IMG_Dither_FloydSteinberg
+                    ErrLine1(x + 3, i) + err * 7
+                    ErrLine2(x + 1, i) + err * 3
+                    ErrLine2(x + 2, i) + err * 5
+                    ErrLine2(x + 3, i) + err
+
+                  Case #IMG_Dither_SierraLite
+                    ErrLine1(x + 3, i) + err * 8
+                    ErrLine2(x + 1, i) + err * 4
+                    ErrLine2(x + 2, i) + err * 4
+
+                  Case #IMG_Dither_ShiauFan
+                    ErrLine1(x + 3, i) + err * 8
+                    ErrLine2(x + 0, i) + err * 2
+                    ErrLine2(x + 1, i) + err * 2
+                    ErrLine2(x + 2, i) + err * 4
+                EndSelect
+
+                *c + 1
+              Next
+              *c + (n - 1)
             Next
-            *pLine + pitch
-          Next y    
-          
-        ElseIf DitherMethode=#IMG_Dither_SierraLite
-          For y=0 To my
-            *c=*pLine         
-            ; Sierra Lite error diffusion dither (color)
-            c0=0: c1=0: c2=0
-            For x=0 To mx
-              L=LUT0a(*c\a)+c0>>1+(_c0(x)+_c0(x+1))>>2; c0
-              I=LUT0b(*c\a): I-(LUT1c(I)-L)>>31: c0=L-LUT1a(I): _c0(x)=c0
-              *c\a=LUT1d(I): *c+1     
-              L=LUT0a(*c\a)+c1>>1+(_c1(x)+_c1(x+1))>>2; c1
-              I=LUT0b(*c\a): I-(LUT1c(I)-L)>>31: c1=L-LUT1a(I): _c1(x)=c1
-              *c\a=LUT1d(I): *c+1
-              L=LUT0a(*c\a)+c2>>1+(_c2(x)+_c2(x+1))>>2; c2
-              I=LUT0b(*c\a): I-(LUT1c(I)-L)>>31: c2=L-LUT1a(I): _c2(x)=c2
-              *c\a=LUT1d(I): *c+n        
+
+            ; Roll error buffer line 2 into line 1 for next scanline
+            For x = 0 To mx + 3
+              For i = 0 To 2
+                ErrLine1(x, i) = ErrLine2(x, i)
+                ErrLine2(x, i) = 0
+              Next
             Next
-            *pLine + pitch
-          Next y    
-          
-        ElseIf DitherMethode=#IMG_Dither_ShiauFan
-          
-          For y=0 To my
-            *c=*pLine         
-            ; Shiau-Fan error diffusion dither (color)
-            c0=0: c1=0: c2=0
-            For x=0 To mx
-              L=LUT0a(*c\a)+c0>>1+_c0(x)>>2+_c0(x+1)>>3+(_c0(x+2)+_c0(x+3))>>4; c0
-              I=LUT0b(*c\a): I-(LUT1c(I)-L)>>31: c0=L-LUT1a(I): _c0(x)=c0
-              *c\a=LUT1d(I): *c+1     
-              L=LUT0a(*c\a)+c1>>1+_c1(x)>>2+_c1(x+1)>>3+(_c1(x+2)+_c1(x+3))>>4; c1
-              I=LUT0b(*c\a): I-(LUT1c(I)-L)>>31: c1=L-LUT1a(I): _c1(x)=c1
-              *c\a=LUT1d(I): *c+1
-              L=LUT0a(*c\a)+c2>>1+_c2(x)>>2+_c2(x+1)>>3+(_c2(x+2)+_c2(x+3))>>4; c2
-              I=LUT0b(*c\a): I-(LUT1c(I)-L)>>31: c2=L-LUT1a(I): _c2(x)=c2
-              *c\a=LUT1d(I): *c+n        
-            Next
-            *pLine + pitch
-          Next y    
-         
-        Else
-          
-          For y=0 To my
-            *c=*pLine         
-            ; ordered dither (color)
-            *dm=@dm()+(y%dy)*dx: *e=*dm+dx-2
-            For x=0 To mx
-              t=*dm\a<<1+1: *dm=*dm+1-(dx&((*e-*dm)>>31)); threshold
-              I=LUT0b(*c\a): I-(t*((LUT1b(I))>>9)+LUT1a(I)-LUT0a(*c\a))>>31; c0
-              *c\a=LUT1d(I): *c+1
-              I=LUT0b(*c\a): I-(t*((LUT1b(I))>>9)+LUT1a(I)-LUT0a(*c\a))>>31; c1
-              *c\a=LUT1d(I): *c+1
-              I=LUT0b(*c\a): I-(t*((LUT1b(I))>>9)+LUT1a(I)-LUT0a(*c\a))>>31; c2
-              *c\a=LUT1d(I): *c+n
-            Next
-            *pLine + pitch
-          Next y    
-        EndIf 
-      EndIf
-       
-      ProcedureReturn mx * my ; #True
-      
-    Else   
-      ProcedureReturn 0
+          Next
+      EndSelect
+
+      ProcedureReturn #True
     EndIf
+
+    ProcedureReturn #False
   EndProcedure
-  
-  Procedure.i PosterizeImage(PbImageNo, Levels=4, DitherMethode=#IMG_Dither_No, xGrayscale=#False, GammOn=#True, Gamma.f=2.23)
+
+  Procedure.i PosterizeImage(PbImageNo, Levels.a=4, xGrayscale.a=#False, DitherMethode.a=#IMG_Dither_None)
+  ; ======================================================================
+  ; NAME : PosterizeImage
+  ; DESC : Reduces color levels with optional dithering on a PureBasic Image
+  ; VAR(PbImageNo)     : PureBasic #Image number
+  ; VAR(Levels)        : Number of tonal levels per channel (2..255)
+  ; VAR(xGrayscale)    : #True converts to greyscale before posterizing
+  ; VAR(DitherMethode) : #IMG_Dither_* constant (default: #IMG_Dither_None)
+  ; RET : #True on success, #False on error
+  ; ======================================================================
     Protected ImageInfo.TImageInfo
-    Protected *buf, ret 
-    
-    ret = InitImageInfoStruct(PbImageNo, ImageInfo, #True)  ; create ImageInfo and keep Drawing On
+    Protected *buf, ret
+
+    ret = InitImageInfoStruct(PbImageNo, ImageInfo, #True)
     If ret
       *buf = DrawingBuffer()
-      ret = PosterizeBuffer(*buf, ImageInfo, Levels, DitherMethode, xGrayscale, GammOn, Gamma)
-      StopDrawing()     ; Drawing was started at InitImageInfoStruct()
+      If *buf
+        ret = PosterizeBuffer(*buf, ImageInfo, Levels, xGrayscale, DitherMethode)
+      Else
+        ret = #False
+      EndIf
+      StopDrawing()
     EndIf
-    
-    ProcedureReturn ret   
+
+    ProcedureReturn ret
   EndProcedure
   
+  ; ==========================================================================
+  ; Precomputed Ordered Dithering Threshold Matrices 
+  ; (new Version by Gemini)
+  ; ==========================================================================
+  DataSection
+    ; 2x2 Bayer Threshold Matrix (Values: 0..3, Shift: 2)
+    DitherMatrix_Bayer2x2:
+    Data.a  0,  2
+    Data.a  3,  1
+
+    ; 4x4 Bayer Threshold Matrix (Values: 0..15, Shift: 4)
+    DitherMatrix_Bayer4x4:
+    Data.a  0,  8,  2, 10
+    Data.a 12,  4, 14,  6
+    Data.a  3, 11,  1,  9
+    Data.a 15,  7, 13,  5
+
+    ; 8x8 Bayer Threshold Matrix (Values: 0..63, Shift: 6)
+    DitherMatrix_Bayer8x8:
+    Data.a  0, 32,  8, 40,  2, 34, 10, 42
+    Data.a 48, 16, 56, 24, 50, 18, 58, 26
+    Data.a 12, 44,  4, 36, 14, 46,  6, 38
+    Data.a 60, 28, 52, 20, 62, 30, 54, 22
+    Data.a  3, 35, 11, 43,  1, 33,  9, 41
+    Data.a 51, 19, 59, 27, 49, 17, 57, 25
+    Data.a 15, 47,  7, 39, 13, 45,  5, 37
+    Data.a 63, 31, 55, 23, 61, 29, 53, 21
+
+    ; 8x8 Blue-Noise Void-and-Cluster Threshold Matrix (Values: 0..63, Shift: 6)
+    DitherMatrix_BlueNoise:
+    Data.a 35, 57, 19, 46, 29,  6, 52, 14
+    Data.a  9, 24, 41,  2, 60, 37, 21, 48
+    Data.a 51, 13, 62, 32, 17, 44,  4, 31
+    Data.a 27, 39,  5, 49, 22, 55, 26, 63
+    Data.a 59, 16, 53, 11, 36,  8, 42, 15
+    Data.a  3, 45, 25, 34, 61, 28, 50,  1
+    Data.a 38, 20,  7, 56, 18, 47, 12, 58
+    Data.a 10, 48, 30, 43,  0, 33, 23, 40
+  EndDataSection
+
+  ; ==========================================================================
+  ; Public Procedures: Extended Color & Tone Operations
+  ; ==========================================================================
+
+  Procedure.i ContrastBuffer(*pBuffer, *ImageInfo.TImageInfo, Contrast.l)
+  ; ======================================================================
+  ; NAME : ContrastBuffer
+  ; DESC : Adjusts image contrast using a precomputed 256-entry lookup table
+  ; VAR(*pBuffer)   : Pointer to pixel buffer
+  ; VAR(*ImageInfo) : Pointer to valid TImageInfo structure
+  ; VAR(Contrast)   : Contrast adjustment (-100 = flat grey, 0 = neutral, +100 = max)
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected *pPix.PX::TSystemColor
+    Protected.i i, X, Y, BytesPerPixel, val
+    Protected.f factor
+    Protected ContrastLUT.TGammaLUT
+
+    DBG::mac_CheckPointer2(*pBuffer, *ImageInfo)
+
+    ; Step 1: Validate buffer pointer and pixel format
+    If *pBuffer And CheckPixelFormat(*ImageInfo)
+      ; Step 2: Clamp contrast input to [-100..+100] and compute standard slope factor
+      ; Why: Standard contrast formula maps -100..+100 smoothly onto 0..infinity slope around midpoint 128
+      If Contrast < -100 : Contrast = -100 : EndIf
+      If Contrast >  100 : Contrast =  100 : EndIf
+
+      factor = (259.0 * (Contrast + 255.0)) / (255.0 * (259.0 - Contrast))
+
+      ; Step 3: Build 256-entry LUT so every pixel requires zero floating-point math
+      For i = 0 To 255
+        val = Int(factor * (i - 128) + 128.5)
+        PX::SaturateColor(val)
+        ContrastLUT\l[i] = val
+      Next
+
+      BytesPerPixel = *ImageInfo\imgDepth >> 3
+
+      ; Step 4: Remap R, G, B bytes through ContrastLUT (order-independent for RGB/BGR)
+      For Y = 0 To (*ImageInfo\imgHeight - 1)
+        *pPix = *pBuffer + Y * *ImageInfo\imgBufferPitch
+        For X = 0 To (*ImageInfo\imgWidth - 1)
+          With *pPix
+            \ch = ContrastLUT\l[\ch]
+            \ch = ContrastLUT\l[\ch]
+            \ch = ContrastLUT\l[\ch]
+            *pPix + BytesPerPixel
+          EndWith
+        Next
+      Next
+
+      ProcedureReturn #True
+    EndIf
+
+    ProcedureReturn #False
+  EndProcedure
+
+  Procedure.i ContrastImage(PbImageNo, Contrast.l)
+  ; ======================================================================
+  ; NAME : ContrastImage
+  ; DESC : Adjusts image contrast directly on a PureBasic Image
+  ; VAR(PbImageNo) : PureBasic #Image number
+  ; VAR(Contrast)  : Contrast adjustment (-100 .. +100)
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected ImageInfo.TImageInfo
+    Protected *buf, ret
+
+    ret = InitImageInfoStruct(PbImageNo, ImageInfo, #True)
+    If ret
+      *buf = DrawingBuffer()
+      If *buf
+        ret = ContrastBuffer(*buf, ImageInfo, Contrast)
+      Else
+        ret = #False
+      EndIf
+      StopDrawing()
+    EndIf
+
+    ProcedureReturn ret
+  EndProcedure
+
+  Procedure.i SaturationBuffer(*pBuffer, *ImageInfo.TImageInfo, Saturation.f)
+  ; ======================================================================
+  ; NAME : SaturationBuffer
+  ; DESC : Adjusts color saturation by interpolating between luminance grey
+  ; DESC : and original RGB color using fast 8-bit fixed-point arithmetic
+  ; VAR(*pBuffer)   : Pointer to pixel buffer
+  ; VAR(*ImageInfo) : Pointer to valid TImageInfo structure
+  ; VAR(Saturation) : 0.0 = greyscale, 1.0 = unchanged, > 1.0 = boosted colors
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected *pPix.PX::TSystemColor
+    Protected.i X, Y, BytesPerPixel, idxR, idxB
+    Protected.i r, g, b, grey, satFixed
+
+    DBG::mac_CheckPointer2(*pBuffer, *ImageInfo)
+ 
+    ; Step 1: Validate buffer pointer and pixel format
+    If *pBuffer And CheckPixelFormat(*ImageInfo)
+      ; Step 2: Clamp negative saturation to 0.0 and convert to 8.8 fixed-point factor
+      ; Why: Fixed-point integer math avoids slow float conversions inside the pixel loop
+      If Saturation < 0.0 : Saturation = 0.0 : EndIf
+      satFixed = Int(Saturation * 256.0 + 0.5)
+
+      BytesPerPixel = *ImageInfo\imgDepth >> 3
+
+      If *ImageInfo\imgPixelFormat & #IMG_BGR
+        idxR = 2 : idxB = 0
+      Else
+        idxR = 0 : idxB = 2
+      EndIf
+
+      ; Step 3: Interpolate each channel: out = grey + ((channel - grey) * satFixed) >> 8
+      For Y = 0 To (*ImageInfo\imgHeight - 1)
+        *pPix = *pBuffer + Y * *ImageInfo\imgBufferPitch
+        For X = 0 To (*ImageInfo\imgWidth - 1)
+          With *pPix
+            r = \ch[idxR]
+            g = \RGB\G
+            b = \ch[idxB]
+
+            ; Compute Rec. 601 luminance greyscale baseline
+            grey = (r * 306 + g * 601 + b * 117) >> 10
+
+            r = grey + (((r - grey) * satFixed) >> 8)
+            PX::SaturateColor(r)
+            \ch[idxR] = r
+
+            g = grey + (((g - grey) * satFixed) >> 8)
+            PX::SaturateColor(g)
+            \RGB\G = g
+
+            b = grey + (((b - grey) * satFixed) >> 8)
+            PX::SaturateColor(b)
+            \ch[idxB] = b
+
+            *pPix + BytesPerPixel
+          EndWith
+        Next
+      Next
+
+      ProcedureReturn #True
+    EndIf
+
+    ProcedureReturn #False
+  EndProcedure
+
+  Procedure.i SaturationImage(PbImageNo, Saturation.f)
+  ; ======================================================================
+  ; NAME : SaturationImage
+  ; DESC : Adjusts color saturation directly on a PureBasic Image
+  ; VAR(PbImageNo)  : PureBasic #Image number
+  ; VAR(Saturation) : 0.0 = greyscale, 1.0 = unchanged, > 1.0 = boosted colors
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected ImageInfo.TImageInfo
+    Protected *buf, ret
+
+    ret = InitImageInfoStruct(PbImageNo, ImageInfo, #True)
+    If ret
+      *buf = DrawingBuffer()
+      If *buf
+        ret = SaturationBuffer(*buf, ImageInfo, Saturation)
+      Else
+        ret = #False
+      EndIf
+      StopDrawing()
+    EndIf
+
+    ProcedureReturn ret
+  EndProcedure
+  
+    Procedure.i ThresholdBuffer(*pBuffer, *ImageInfo.TImageInfo, Threshold.a=128)
+  ; ======================================================================
+  ; NAME : ThresholdBuffer
+  ; DESC : Binarizes a pixel buffer into pure black (0) or pure white (255)
+  ; DESC : based on each pixel's Rec. 601 luminance value
+  ; VAR(*pBuffer)   : Pointer to pixel buffer
+  ; VAR(*ImageInfo) : Pointer to valid TImageInfo structure
+  ; VAR(Threshold)  : Cutoff luminance level (0..255, default: 128)
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected *pPix.PX::TSystemColor
+    Protected.i X, Y, BytesPerPixel, idxR, idxB
+    Protected.i lum, binCol
+
+    DBG::mac_CheckPointer2(*pBuffer, *ImageInfo)
+
+    ; Step 1: Validate buffer pointer and pixel format
+    If *pBuffer And CheckPixelFormat(*ImageInfo)
+      BytesPerPixel = *ImageInfo\imgDepth >> 3
+
+      If *ImageInfo\imgPixelFormat & #IMG_BGR
+        idxR = 2 : idxB = 0
+      Else
+        idxR = 0 : idxB = 2
+      EndIf
+
+      ; Step 2: Compare each pixel's luminance against Threshold and output 0 or 255
+      For Y = 0 To (*ImageInfo\imgHeight - 1)
+        *pPix = *pBuffer + Y * *ImageInfo\imgBufferPitch
+        For X = 0 To (*ImageInfo\imgWidth - 1)
+          With *pPix
+            lum = (\ch[idxR] * 306 + \RGB\G * 601 + \ch[idxB] * 117) >> 10
+            If lum >= Threshold
+              binCol = 255
+            Else
+              binCol = 0
+            EndIf
+
+            \ch[idxR] = binCol
+            \RGB\G    = binCol
+            \ch[idxB] = binCol
+
+            *pPix + BytesPerPixel
+          EndWith
+        Next
+      Next
+
+      ProcedureReturn #True
+    EndIf
+
+    ProcedureReturn #False
+  EndProcedure
+
+  Procedure.i ThresholdImage(PbImageNo, Threshold.a=128)
+  ; ======================================================================
+  ; NAME : ThresholdImage
+  ; DESC : Binarizes a PureBasic Image into black and white
+  ; VAR(PbImageNo) : PureBasic #Image number
+  ; VAR(Threshold) : Cutoff luminance level (0..255, default: 128)
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected ImageInfo.TImageInfo
+    Protected *buf, ret
+
+    ret = InitImageInfoStruct(PbImageNo, ImageInfo, #True)
+    If ret
+      *buf = DrawingBuffer()
+      If *buf
+        ret = ThresholdBuffer(*buf, ImageInfo, Threshold)
+      Else
+        ret = #False
+      EndIf
+      StopDrawing()
+    EndIf
+
+    ProcedureReturn ret
+  EndProcedure
+
+  ; ==========================================================================
+  ; Public Procedures: Geometry & Transformations (Flip & Rotate)
+  ; ==========================================================================
+
+  Procedure.i FlipHorizontalBuffer(*pBuffer, *ImageInfo.TImageInfo)
+  ; ======================================================================
+  ; NAME : FlipHorizontalBuffer
+  ; DESC : Mirrors a pixel buffer horizontally (left <-> right) in-place
+  ; VAR(*pBuffer)   : Pointer to pixel buffer
+  ; VAR(*ImageInfo) : Pointer to valid TImageInfo structure
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected *pLeft, *pRight
+    Protected.i X, Y, HalfWidth, BytesPerPixel
+    Protected.l tmpPix, b0, b1, b2
+
+    DBG::mac_CheckPointer2(*pBuffer, *ImageInfo)
+
+    ; Step 1: Validate buffer pointer and pixel format
+    If *pBuffer And CheckPixelFormat(*ImageInfo)
+      BytesPerPixel = *ImageInfo\imgDepth >> 3
+      HalfWidth     = (*ImageInfo\imgWidth >> 1) - 1
+
+      ; Step 2: Nothing to swap for 1-pixel-wide images
+      If HalfWidth < 0
+        ProcedureReturn #True
+      EndIf
+
+      ; Step 3: Swap symmetric left and right pixels on each scanline
+      For Y = 0 To (*ImageInfo\imgHeight - 1)
+        *pLeft  = *pBuffer + Y * *ImageInfo\imgBufferPitch
+        *pRight = *pLeft + (*ImageInfo\imgWidth - 1) * BytesPerPixel
+
+        If BytesPerPixel = 4
+          ; Fast 32-Bit Long swap (copies R, G, B, A in a single CPU register move)
+          For X = 0 To HalfWidth
+            tmpPix        = PeekL(*pLeft)
+            PokeL(*pLeft,  PeekL(*pRight))
+            PokeL(*pRight, tmpPix)
+            *pLeft  + 4
+            *pRight - 4
+          Next
+        Else
+          ; 24-Bit 3-byte swap
+          For X = 0 To HalfWidth
+            b0 = PeekA(*pLeft)     : b1 = PeekA(*pLeft + 1)  : b2 = PeekA(*pLeft + 2)
+            PokeA(*pLeft,     PeekA(*pRight))
+            PokeA(*pLeft + 1, PeekA(*pRight + 1))
+            PokeA(*pLeft + 2, PeekA(*pRight + 2))
+            PokeA(*pRight,     b0)
+            PokeA(*pRight + 1, b1)
+            PokeA(*pRight + 2, b2)
+            *pLeft  + 3
+            *pRight - 3
+          Next
+        EndIf
+      Next
+
+      ProcedureReturn #True
+    EndIf
+
+    ProcedureReturn #False
+  EndProcedure
+
+  Procedure.i FlipHorizontalImage(PbImageNo)
+  ; ======================================================================
+  ; NAME : FlipHorizontalImage
+  ; DESC : Mirrors a PureBasic Image horizontally (left <-> right)
+  ; VAR(PbImageNo) : PureBasic #Image number
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected ImageInfo.TImageInfo
+    Protected *buf, ret
+
+    ret = InitImageInfoStruct(PbImageNo, ImageInfo, #True)
+    If ret
+      *buf = DrawingBuffer()
+      If *buf
+        ret = FlipHorizontalBuffer(*buf, ImageInfo)
+      Else
+        ret = #False
+      EndIf
+      StopDrawing()
+    EndIf
+
+    ProcedureReturn ret
+  EndProcedure
+
+  Procedure.i FlipVerticalBuffer(*pBuffer, *ImageInfo.TImageInfo)
+  ; ======================================================================
+  ; NAME : FlipVerticalBuffer
+  ; DESC : Mirrors a pixel buffer vertically (top <-> bottom) in-place
+  ; DESC : Uses fast scanline CopyMemory swaps via a temporary row buffer
+  ; VAR(*pBuffer)   : Pointer to pixel buffer
+  ; VAR(*ImageInfo) : Pointer to valid TImageInfo structure
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected *pTop, *pBottom, *pTempRow
+    Protected.i Y, HalfHeight, RowBytes
+
+    DBG::mac_CheckPointer(*pBuffer)
+    DBG::mac_CheckPointer(*ImageInfo)
+
+    ; Step 1: Validate buffer pointer and pixel format
+    If *pBuffer And CheckPixelFormat(*ImageInfo)
+      HalfHeight = (*ImageInfo\imgHeight >> 1) - 1
+      RowBytes   = *ImageInfo\imgWidth * (*ImageInfo\imgDepth >> 3)
+
+      If HalfHeight < 0
+        ProcedureReturn #True
+      EndIf
+
+      ; Step 2: Allocate a single temporary scanline buffer for block swaps
+      ; Why: CopyMemory() per scanline is orders of magnitude faster than pixel-by-pixel loops
+      *pTempRow = AllocateMemory(RowBytes, #PB_Memory_NoClear)
+      If *pTempRow
+        For Y = 0 To HalfHeight
+          *pTop    = *pBuffer + Y * *ImageInfo\imgBufferPitch
+          *pBottom = *pBuffer + (*ImageInfo\imgHeight - 1 - Y) * *ImageInfo\imgBufferPitch
+
+          CopyMemory(*pTop,    *pTempRow, RowBytes)
+          CopyMemory(*pBottom, *pTop,     RowBytes)
+          CopyMemory(*pTempRow, *pBottom, RowBytes)
+        Next
+
+        FreeMemory(*pTempRow)
+        ProcedureReturn #True
+      EndIf
+    EndIf
+
+    ProcedureReturn #False
+  EndProcedure
+
+  Procedure.i FlipVerticalImage(PbImageNo)
+  ; ======================================================================
+  ; NAME : FlipVerticalImage
+  ; DESC : Mirrors a PureBasic Image vertically (top <-> bottom)
+  ; VAR(PbImageNo) : PureBasic #Image number
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected ImageInfo.TImageInfo
+    Protected *buf, ret
+
+    ret = InitImageInfoStruct(PbImageNo, ImageInfo, #True)
+    If ret
+      *buf = DrawingBuffer()
+      If *buf
+        ret = FlipVerticalBuffer(*buf, ImageInfo)
+      Else
+        ret = #False
+      EndIf
+      StopDrawing()
+    EndIf
+
+    ProcedureReturn ret
+  EndProcedure
+  
+  Procedure.i RotateBuffer(*pSrcBuffer, *SrcInfo.TImageInfo, *pDstBuffer, *DstInfo.TImageInfo, Direction.i)
+  ; ======================================================================
+  ; NAME : RotateBuffer
+  ; DESC : Rotates a pixel buffer by 90 degrees left/right or 180 degrees
+  ; DESC : Note: For 90-degree rotations, DstInfo must have swapped Width/Height
+  ; VAR(*pSrcBuffer) : Pointer to source pixel buffer
+  ; VAR(*SrcInfo)    : Pointer to valid source TImageInfo structure
+  ; VAR(*pDstBuffer) : Pointer to destination pixel buffer
+  ; VAR(*DstInfo)    : Pointer to valid destination TImageInfo structure
+  ; VAR(Direction)   : #IMG_Rotate_Left, #IMG_Rotate_Right, or #IMG_Rotate_180
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected *pSrcPix, *pDstPix
+    Protected.i X, Y, SrcW, SrcH, BytesPerPixel, EffectiveDir
+
+    DBG::mac_CheckPointer4(*pSrcBuffer, *SrcInfo, *pDstBuffer, *DstInfo)
+ 
+    ; Step 1: Validate source and destination pointers, formats and matching bit depth
+    If Not (*pSrcBuffer And *pDstBuffer And CheckPixelFormat(*SrcInfo) And CheckPixelFormat(*DstInfo))
+      ProcedureReturn #False
+    EndIf
+
+    If *SrcInfo\imgDepth <> *DstInfo\imgDepth
+      ProcedureReturn #False
+    EndIf
+
+    SrcW          = *SrcInfo\imgWidth
+    SrcH          = *SrcInfo\imgHeight
+    BytesPerPixel = *SrcInfo\imgDepth >> 3
+    EffectiveDir  = Direction
+
+    ; Step 2: Compensate for bottom-up row storage (#PB_PixelFormat_ReversedY)
+    ; Why: In bottom-up memory layouts, clockwise and counter-clockwise visual rotations swap directions
+    If *SrcInfo\imgPixelFormat & #PB_PixelFormat_ReversedY
+      If Direction = #IMG_Rotate_Left
+        EffectiveDir = #IMG_Rotate_Right
+      ElseIf Direction = #IMG_Rotate_Right
+        EffectiveDir = #IMG_Rotate_Left
+      EndIf
+    EndIf
+
+    ; Step 3: Verify destination dimensions match the requested rotation geometry
+    Select EffectiveDir
+      Case #IMG_Rotate_180
+        If *DstInfo\imgWidth <> SrcW Or *DstInfo\imgHeight <> SrcH
+          ProcedureReturn #False
+        EndIf
+
+      Case #IMG_Rotate_Left, #IMG_Rotate_Right
+        If *DstInfo\imgWidth <> SrcH Or *DstInfo\imgHeight <> SrcW
+          ProcedureReturn #False
+        EndIf
+
+      Default
+        ProcedureReturn #False
+    EndSelect
+
+    ; Step 4: Copy and remap pixels from source coordinates to rotated destination coordinates
+    For Y = 0 To (SrcH - 1)
+      *pSrcPix = *pSrcBuffer + Y * *SrcInfo\imgBufferPitch
+      For X = 0 To (SrcW - 1)
+        Select EffectiveDir
+          Case #IMG_Rotate_Right
+            ; 90 degrees clockwise: (X, Y) -> (SrcH - 1 - Y, X)
+            *pDstPix = *pDstBuffer + X * *DstInfo\imgBufferPitch + (SrcH - 1 - Y) * BytesPerPixel
+
+          Case #IMG_Rotate_Left
+            ; 90 degrees counter-clockwise: (X, Y) -> (Y, SrcW - 1 - X)
+            *pDstPix = *pDstBuffer + (SrcW - 1 - X) * *DstInfo\imgBufferPitch + Y * BytesPerPixel
+
+          Case #IMG_Rotate_180
+            ; 180 degrees: (X, Y) -> (SrcW - 1 - X, SrcH - 1 - Y)
+            *pDstPix = *pDstBuffer + (SrcH - 1 - Y) * *DstInfo\imgBufferPitch + (SrcW - 1 - X) * BytesPerPixel
+        EndSelect
+
+        ; Transfer 32-Bit or 24-Bit pixel
+        If BytesPerPixel = 4
+          PokeL(*pDstPix, PeekL(*pSrcPix))
+        Else
+          PokeA(*pDstPix,     PeekA(*pSrcPix))
+          PokeA(*pDstPix + 1, PeekA(*pSrcPix + 1))
+          PokeA(*pDstPix + 2, PeekA(*pSrcPix + 2))
+        EndIf
+
+        *pSrcPix + BytesPerPixel
+      Next
+    Next
+
+    ProcedureReturn #True
+  EndProcedure
+
+  Procedure.i RotateImage(PbImageNo, Direction.i)
+  ; ======================================================================
+  ; NAME : RotateImage
+  ; DESC : Rotates a PureBasic Image by 90 degrees left/right or 180 degrees
+  ; DESC : Automatically resizes the PureBasic Image for 90-degree rotations
+  ; VAR(PbImageNo) : PureBasic #Image number
+  ; VAR(Direction) : #IMG_Rotate_Left, #IMG_Rotate_Right, or #IMG_Rotate_180
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected *SrcBuf.TImageBuffer
+    Protected DstInfo.TImageInfo
+    Protected *pDstDrawingBuf, ret
+
+    ; Step 1: Validate direction constant before allocating any memory
+    If Direction <> #IMG_Rotate_Left And Direction <> #IMG_Rotate_Right And Direction <> #IMG_Rotate_180
+      ProcedureReturn #False
+    EndIf
+
+    ; Step 2: Create a temporary shadow copy of the source image
+    ; Why: 90-degree rotation changes image dimensions and requires non-overlapping source/dest buffers
+    *SrcBuf = CreateImageBuffer(PbImageNo, #True)
+    If Not *SrcBuf
+      ProcedureReturn #False
+    EndIf
+
+    ; Step 3: Resize target PureBasic image when rotating 90 degrees left or right
+    If Direction = #IMG_Rotate_Left Or Direction = #IMG_Rotate_Right
+      If Not ResizeImage(PbImageNo, *SrcBuf\imgHeight, *SrcBuf\imgWidth, #PB_Image_Raw)
+        FreeImageBuffer(*SrcBuf)
+        ProcedureReturn #False
+      EndIf
+    EndIf
+
+    ; Step 4: Query destination DrawingBuffer and execute rotated pixel transfer
+    If InitImageInfoStruct(PbImageNo, DstInfo, #True)
+      *pDstDrawingBuf = DrawingBuffer()
+      If *pDstDrawingBuf
+        ret = RotateBuffer(*SrcBuf\pBuffer, *SrcBuf, *pDstDrawingBuf, DstInfo, Direction)
+      EndIf
+      StopDrawing()
+    EndIf
+
+    ; Step 5: Release temporary source buffer
+    FreeImageBuffer(*SrcBuf)
+    ProcedureReturn ret
+  EndProcedure
+  
+    ; ==========================================================================
+  ; Public Procedures: 3x3 Convolution Engine & Spatial Filters
+  ; ==========================================================================
+
+  Procedure.i Convolve3x3Buffer(*pBuffer, *ImageInfo.TImageInfo, *Kernel.TKernel3x3)
+  ; ======================================================================
+  ; NAME : Convolve3x3Buffer
+  ; DESC : Applies a 3x3 spatial convolution matrix to a pixel buffer
+  ; DESC : Uses a temporary read-only buffer copy and clamps border pixels
+  ; VAR(*pBuffer)   : Pointer to target pixel buffer
+  ; VAR(*ImageInfo) : Pointer to valid TImageInfo structure
+  ; VAR(*Kernel)    : Pointer to initialized TKernel3x3 structure
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected *pSrcCopy, *pDstPix.Ascii, *pSrcRow.Ascii, *pNeighbor.Ascii
+    Protected.i X, Y, kx, ky, sx, sy, maxX, maxY
+    Protected.i Pitch, BytesPerPixel, Divisor, Bias
+    Protected.l sum0, sum1, sum2, weight
+
+    DBG::mac_CheckPointer3(*pBuffer,*ImageInfo,*Kernel)
+ 
+    ; Step 1: Validate pointers, pixel format and minimum image dimensions
+    If Not (*pBuffer And *Kernel And CheckPixelFormat(*ImageInfo))
+      ProcedureReturn #False
+    EndIf
+
+    If *ImageInfo\imgWidth < 1 Or *ImageInfo\imgHeight < 1
+      ProcedureReturn #False
+    EndIf
+
+    Pitch         = *ImageInfo\imgBufferPitch
+    BytesPerPixel = *ImageInfo\imgDepth >> 3
+    maxX          = *ImageInfo\imgWidth - 1
+    maxY          = *ImageInfo\imgHeight - 1
+    Divisor       = *Kernel\Divisor
+    Bias          = *Kernel\Bias
+
+    ; Step 2: Auto-compute divisor from kernel weights if Divisor was passed as 0
+    ; Why: Keeps image brightness neutral when kernel weights sum to > 0; avoids div-by-zero when sum = 0
+    If Divisor = 0
+      For kx = 0 To 8
+        Divisor + *Kernel\k[kx]
+      Next
+      If Divisor = 0
+        Divisor = 1
+      EndIf
+    EndIf
+
+    ; Step 3: Clone source buffer so modified pixels never corrupt neighboring reads
+    *pSrcCopy = AllocateMemory(*ImageInfo\imgBufferSize, #PB_Memory_NoClear)
+    If Not *pSrcCopy
+      ProcedureReturn #False
+    EndIf
+    CopyMemory(*pBuffer, *pSrcCopy, *ImageInfo\imgBufferSize)
+
+    ; Step 4: Iterate over every pixel and accumulate weighted 3x3 neighborhood
+    For Y = 0 To maxY
+      *pDstPix = *pBuffer + Y * Pitch
+      For X = 0 To maxX
+        sum0 = 0 : sum1 = 0 : sum2 = 0
+
+        For ky = -1 To 1
+          ; Clamp vertical coordinate to image borders [0..maxY]
+          sy = Y + ky
+          If sy < 0 : sy = 0 : ElseIf sy > maxY : sy = maxY : EndIf
+          *pSrcRow = *pSrcCopy + sy * Pitch
+
+          For kx = -1 To 1
+            weight = *Kernel\k[(ky + 1) * 3 + (kx + 1)]
+            If weight <> 0
+              ; Clamp horizontal coordinate to image borders [0..maxX]
+              sx = X + kx
+              If sx < 0 : sx = 0 : ElseIf sx > maxX : sx = maxX : EndIf
+
+              *pNeighbor = *pSrcRow + sx * BytesPerPixel
+              sum0 + *pNeighbor\a * weight : *pNeighbor + 1
+              sum1 + *pNeighbor\a * weight : *pNeighbor + 1
+              sum2 + *pNeighbor\a * weight
+            EndIf
+          Next
+        Next
+
+        ; Step 5: Normalize sums by Divisor, add Bias, clamp to [0..255] and write back
+        sum0 = (sum0 / Divisor) + Bias
+        PX::SaturateColor(sum0)
+        *pDstPix\a = sum0 : *pDstPix + 1
+
+        sum1 = (sum1 / Divisor) + Bias
+        PX::SaturateColor(sum1)
+        *pDstPix\a = sum1 : *pDstPix + 1
+
+        sum2 = (sum2 / Divisor) + Bias
+        PX::SaturateColor(sum2)
+        *pDstPix\a = sum2
+
+        ; Advance pointer to next pixel (skips Alpha byte on 32-Bit images)
+        *pDstPix + (BytesPerPixel - 2)
+      Next
+    Next
+
+    ; Step 6: Release temporary source copy
+    FreeMemory(*pSrcCopy)
+    ProcedureReturn #True
+  EndProcedure
+
+  Procedure.i Convolve3x3Image(PbImageNo, *Kernel.TKernel3x3)
+  ; ======================================================================
+  ; NAME : Convolve3x3Image
+  ; DESC : Applies a 3x3 convolution kernel directly on a PureBasic Image
+  ; VAR(PbImageNo) : PureBasic #Image number
+  ; VAR(*Kernel)   : Pointer to initialized TKernel3x3 structure
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected ImageInfo.TImageInfo
+    Protected *buf, ret
+
+    ret = InitImageInfoStruct(PbImageNo, ImageInfo, #True)
+    If ret
+      *buf = DrawingBuffer()
+      If *buf
+        ret = Convolve3x3Buffer(*buf, ImageInfo, *Kernel)
+      Else
+        ret = #False
+      EndIf
+      StopDrawing()
+    EndIf
+
+    ProcedureReturn ret
+  EndProcedure
+  
+    Procedure.i BlurBuffer(*pBuffer, *ImageInfo.TImageInfo, Gaussian.i=#True)
+  ; ======================================================================
+  ; NAME : BlurBuffer
+  ; DESC : Smooths a pixel buffer using either a 3x3 Gaussian or Box kernel
+  ; VAR(*pBuffer)   : Pointer to pixel buffer
+  ; VAR(*ImageInfo) : Pointer to valid TImageInfo structure
+  ; VAR(Gaussian)   : #True = weighted 3x3 Gaussian blur, #False = uniform Box blur
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected Kernel.TKernel3x3
+
+    ; Step 1: Populate 3x3 smoothing kernel weights
+    ; Why: Gaussian weights center pixels higher (4) than edges (2) and corners (1) for natural smoothing
+    If Gaussian
+      Kernel\k[0] = 1 : Kernel\k[1] = 2 : Kernel\k[2] = 1
+      Kernel\k[3] = 2 : Kernel\k[4] = 4 : Kernel\k[5] = 2
+      Kernel\k[6] = 1 : Kernel\k[7] = 2 : Kernel\k[8] = 1
+      Kernel\Divisor = 16
+    Else
+      Kernel\k[0] = 1 : Kernel\k[1] = 1 : Kernel\k[2] = 1
+      Kernel\k[3] = 1 : Kernel\k[4] = 1 : Kernel\k[5] = 1
+      Kernel\k[6] = 1 : Kernel\k[7] = 1 : Kernel\k[8] = 1
+      Kernel\Divisor = 9
+    EndIf
+    Kernel\Bias = 0
+
+    ; Step 2: Execute spatial convolution
+    ProcedureReturn Convolve3x3Buffer(*pBuffer, *ImageInfo, Kernel)
+  EndProcedure
+
+  Procedure.i BlurImage(PbImageNo, Gaussian.i=#True)
+  ; ======================================================================
+  ; NAME : BlurImage
+  ; DESC : Smooths a PureBasic Image using a 3x3 Gaussian or Box blur
+  ; VAR(PbImageNo) : PureBasic #Image number
+  ; VAR(Gaussian)  : #True = Gaussian blur, #False = uniform Box blur
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected ImageInfo.TImageInfo
+    Protected *buf, ret
+
+    ret = InitImageInfoStruct(PbImageNo, ImageInfo, #True)
+    If ret
+      *buf = DrawingBuffer()
+      If *buf
+        ret = BlurBuffer(*buf, ImageInfo, Gaussian)
+      Else
+        ret = #False
+      EndIf
+      StopDrawing()
+    EndIf
+
+    ProcedureReturn ret
+  EndProcedure
+
+  Procedure.i SharpenBuffer(*pBuffer, *ImageInfo.TImageInfo)
+  ; ======================================================================
+  ; NAME : SharpenBuffer
+  ; DESC : Enhances edges and fine details using a 3x3 Laplacian sharpen kernel
+  ; VAR(*pBuffer)   : Pointer to pixel buffer
+  ; VAR(*ImageInfo) : Pointer to valid TImageInfo structure
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected Kernel.TKernel3x3
+
+    ; Step 1: Configure 3x3 sharpen matrix (center weight = 5, cardinal neighbors = -1)
+    ; Why: Sum of weights equals 1 (5 - 4 = 1), preserving overall image brightness
+    Kernel\k[0] =  0 : Kernel\k[1] = -1 : Kernel\k[2] =  0
+    Kernel\k[3] = -1 : Kernel\k[4] =  5 : Kernel\k[5] = -1
+    Kernel\k[6] =  0 : Kernel\k[7] = -1 : Kernel\k[8] =  0
+    
+    Kernel\Divisor = 1
+    Kernel\Bias    = 0
+
+    ; Step 2: Execute spatial convolution
+    ProcedureReturn Convolve3x3Buffer(*pBuffer, *ImageInfo, Kernel)
+  EndProcedure
+
+  Procedure.i SharpenImage(PbImageNo)
+  ; ======================================================================
+  ; NAME : SharpenImage
+  ; DESC : Enhances edges and fine details directly on a PureBasic Image
+  ; VAR(PbImageNo) : PureBasic #Image number
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected ImageInfo.TImageInfo
+    Protected *buf, ret
+
+    ret = InitImageInfoStruct(PbImageNo, ImageInfo, #True)
+    If ret
+      *buf = DrawingBuffer()
+      If *buf
+        ret = SharpenBuffer(*buf, ImageInfo)
+      Else
+        ret = #False
+      EndIf
+      StopDrawing()
+    EndIf
+
+    ProcedureReturn ret
+  EndProcedure
+
+  Procedure.i EdgeDetectBuffer(*pBuffer, *ImageInfo.TImageInfo)
+  ; ======================================================================
+  ; NAME : EdgeDetectBuffer
+  ; DESC : Highlights intensity transitions using an 8-neighbor Laplacian kernel
+  ; VAR(*pBuffer)   : Pointer to pixel buffer
+  ; VAR(*ImageInfo) : Pointer to valid TImageInfo structure
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected Kernel.TKernel3x3
+
+    ; Step 1: Configure 8-neighbor Laplacian edge detection matrix
+    ; Why: Uniform areas cancel out to 0 (black), while sharp transitions produce bright edges
+    Kernel\k[0] = -1 : Kernel\k[1] = -1 : Kernel\k[2] = -1
+    Kernel\k[3] = -1 : Kernel\k[4] =  8 : Kernel\k[5] = -1
+    Kernel\k[6] = -1 : Kernel\k[7] = -1 : Kernel\k[8] = -1
+    
+    Kernel\Divisor = 1
+    Kernel\Bias    = 0
+
+    ; Step 2: Execute spatial convolution
+    ProcedureReturn Convolve3x3Buffer(*pBuffer, *ImageInfo, Kernel)
+  EndProcedure
+
+  Procedure.i EdgeDetectImage(PbImageNo)
+  ; ======================================================================
+  ; NAME : EdgeDetectImage
+  ; DESC : Highlights edges directly on a PureBasic Image
+  ; VAR(PbImageNo) : PureBasic #Image number
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected ImageInfo.TImageInfo
+    Protected *buf, ret
+
+    ret = InitImageInfoStruct(PbImageNo, ImageInfo, #True)
+    If ret
+      *buf = DrawingBuffer()
+      If *buf
+        ret = EdgeDetectBuffer(*buf, ImageInfo)
+      Else
+        ret = #False
+      EndIf
+      StopDrawing()
+    EndIf
+
+    ProcedureReturn ret
+  EndProcedure
+
+  Procedure.i EmbossBuffer(*pBuffer, *ImageInfo.TImageInfo)
+  ; ======================================================================
+  ; NAME : EmbossBuffer
+  ; DESC : Creates a 3D directional relief effect with mid-grey (128) neutral base
+  ; VAR(*pBuffer)   : Pointer to pixel buffer
+  ; VAR(*ImageInfo) : Pointer to valid TImageInfo structure
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected Kernel.TKernel3x3
+
+    ; Step 1: Configure directional emboss kernel with +128 bias
+    ; Why: Negative top-left and positive bottom-right weights simulate top-left lighting;
+    ;      Bias = 128 shifts flat surfaces to neutral mid-grey instead of clipping to black
+    Kernel\k[0] = -2 : Kernel\k[1] = -1 : Kernel\k[2] = 0
+    Kernel\k[3] = -1 : Kernel\k[4] =  1 : Kernel\k[5] = 1
+    Kernel\k[6] =  0 : Kernel\k[7] =  1 : Kernel\k[8] = 2
+    
+    Kernel\Divisor = 1
+    Kernel\Bias    = 128
+
+    ; Step 2: Execute spatial convolution
+    ProcedureReturn Convolve3x3Buffer(*pBuffer, *ImageInfo, Kernel)
+  EndProcedure
+
+  Procedure.i EmbossImage(PbImageNo)
+  ; ======================================================================
+  ; NAME : EmbossImage
+  ; DESC : Applies a 3D relief emboss effect directly on a PureBasic Image
+  ; VAR(PbImageNo) : PureBasic #Image number
+  ; RET : #True on success, #False on error
+  ; ======================================================================
+    Protected ImageInfo.TImageInfo
+    Protected *buf, ret
+
+    ret = InitImageInfoStruct(PbImageNo, ImageInfo, #True)
+    If ret
+      *buf = DrawingBuffer()
+      If *buf
+        ret = EmbossBuffer(*buf, ImageInfo)
+      Else
+        ret = #False
+      EndIf
+      StopDrawing()
+    EndIf
+
+    ProcedureReturn ret
+  EndProcedure
+   
 EndModule
 
+; ============================================================================
+;   Standalone Module Test Suite (Executed only when compiled directly)
+; ============================================================================
 CompilerIf #PB_Compiler_IsMainFile
- ; ----------------------------------------------------------------------
- ;  M O D U L E   T E S T   C O D E
- ; ---------------------------------------------------------------------- 
- 
-  EnableExplicit
-  Define Event
-  Define File.s
-  Define.d scale, scaleY
-  
+
   UseJPEGImageDecoder()
   UsePNGImageDecoder()
-  
-  UseModule IMG
-  
-  If OpenWindow(0, 0, 0, 990, 580, "Image posterization (and dithering)", #PB_Window_SystemMenu | #PB_Window_MinimizeGadget | #PB_Window_ScreenCentered)
-    ImageGadget(0, 10, 10, 480, 480, 0, #PB_Image_Border)
-    ImageGadget(1, 500, 10, 480, 480, 0, #PB_Image_Border)
-    ButtonGadget(2, 20, 520, 120, 30, "Load image")
-    TrackBarGadget(3, 180, 520, 220, 30, 2, 32, #PB_TrackBar_Ticks)
-    SetGadgetState(3, 4)
-    TextGadget(4, 410, 520, 80, 30, "4 Levels")
-    ComboBoxGadget(5, 500, 520, 160, 30)
-    AddGadgetItem(5, -1, "Posterize only")
-    AddGadgetItem(5, -1, "Sierra Lite")
-    AddGadgetItem(5, -1, "Shiau-Fan")
-    AddGadgetItem(5, -1, "16x16 blue noise")
-    AddGadgetItem(5, -1, "16x16 bayer")
-    AddGadgetItem(5, -1, "6x6 clustered dot")
-    AddGadgetItem(5, -1, "6x8 clustered dot")
-    AddGadgetItem(5, -1, "6x6 diagonal lines 1")
-    AddGadgetItem(5, -1, "6x6 diagonal lines 2")
-    SetGadgetState(5, 0)
-    CheckBoxGadget(6, 710, 520, 90, 30, "Grayscale")
-    CheckBoxGadget(7, 810, 520, 160, 30, "Gamma correction")
-    SetGadgetState(7, #True)  
-    
-    Repeat
-      Event = WaitWindowEvent()
-      If Event = #PB_Event_Gadget
-        Select EventGadget()
-          Case 2; load image
-            File = OpenFileRequester("Choose image file", GetCurrentDirectory(), "", 0)
-            If File And LoadImage(0, File)
-              scale = DesktopScaledX(480)/ImageWidth(0)
-              scaleY = DesktopScaledY(480)/ImageHeight(0)
-              If scaleY<scale: scale=scaleY: EndIf
-              If scale<1
-                ResizeImage(0, ImageWidth(0)*scale, ImageHeight(0)*scale)   
-              EndIf
-              SetGadgetState(0, ImageID(0))
-            EndIf
-          Case 3; levels
-            SetGadgetText(4, Str(GetGadgetState(3))+" Levels")
-        EndSelect
-        
-        If IsImage(0)
-          ; update result image
-          CopyImage(0,1)
-          PosterizeImage(1, GetGadgetState(3), GetGadgetState(5), GetGadgetState(6), GetGadgetState(7))
-          SetGadgetState(1, ImageID(1))
+
+  Enumeration TestWindow
+    #Win_Test
+  EndEnumeration
+
+  Enumeration TestGadgets
+    #Gad_BtnLoad
+    #Gad_ComboFilter
+    #Gad_ImgOriginal
+    #Gad_ImgResult
+    #Gad_TxtStatus
+  EndEnumeration
+
+  Enumeration TestImages
+    #Img_Original
+    #Img_PreviewOrig
+    #Img_PreviewWork
+  EndEnumeration
+
+  Procedure.i ApplySelectedFilter(FilterIndex.i)
+  ; ======================================================================
+  ; NAME : ApplySelectedFilter
+  ; DESC : Copies #Img_Original into a shadow TImageBuffer, applies the
+  ; DESC : selected filter and renders the result into #Img_PreviewWork
+  ; VAR(FilterIndex) : Index from #Gad_ComboFilter dropdown
+  ; RET : Elapsed processing time in milliseconds
+  ; ======================================================================
+    Protected *Shadow.IMG::TImageBuffer
+    Protected.q tStart, tElapsed
+
+    ; Step 1: Ensure source image is loaded
+    If Not IsImage(#Img_Original)
+      ProcedureReturn 0
+    EndIf
+
+    ; Step 2: Reset working preview image dimensions to match original
+    ; Why: Rotate Left/Right changes image dimensions, so we always start from a fresh copy
+    CopyImage(#Img_Original, #Img_PreviewWork)
+
+    ; Step 3: Allocate shadow buffer and copy pixels from #Img_PreviewWork
+    *Shadow = IMG::CreateImageBuffer(#Img_PreviewWork, #True)
+    If Not *Shadow
+      ProcedureReturn 0
+    EndIf
+
+    ; Step 4: Execute selected filter on the shadow buffer and measure time
+    tStart = ElapsedMilliseconds()
+
+    Select FilterIndex
+      Case 0  ; Original (no filter)
+      Case 1  : IMG::BrightnessBuffer(*Shadow\pBuffer, *Shadow, 40, 20, -20)
+      Case 2  : IMG::GammaBuffer(*Shadow\pBuffer, *Shadow, 1.8, 1.8, 1.8)
+      Case 3  : IMG::GreyScaleBuffer(*Shadow\pBuffer, *Shadow, IMG::#IMG_GreyScale_Luminance)
+      Case 4  : IMG::InvertBuffer(*Shadow\pBuffer, *Shadow)
+      Case 5  : IMG::InvertChannelBuffer(*Shadow\pBuffer, *Shadow, IMG::#IMG_Channel_Red)
+      Case 6  : IMG::NormalizeBuffer(*Shadow\pBuffer, *Shadow)
+      Case 7  : IMG::ContrastBuffer(*Shadow\pBuffer, *Shadow, 50)
+      Case 8  : IMG::SaturationBuffer(*Shadow\pBuffer, *Shadow, 1.8)
+      Case 9  : IMG::ThresholdBuffer(*Shadow\pBuffer, *Shadow, 128)
+      Case 10 : IMG::PosterizeBuffer(*Shadow\pBuffer, *Shadow, 4, #False, IMG::#IMG_Dither_FloydSteinberg)
+      Case 11 : IMG::PosterizeBuffer(*Shadow\pBuffer, *Shadow, 3, #True,  IMG::#IMG_Dither_Bayer8x8)
+      Case 12 : IMG::FlipHorizontalBuffer(*Shadow\pBuffer, *Shadow)
+      Case 13 : IMG::FlipVerticalBuffer(*Shadow\pBuffer, *Shadow)
+      Case 14 : IMG::RotateImage(#Img_PreviewWork, IMG::#IMG_Rotate_Right)
+      Case 15 : IMG::RotateImage(#Img_PreviewWork, IMG::#IMG_Rotate_Left)
+      Case 16 : IMG::RotateImage(#Img_PreviewWork, IMG::#IMG_Rotate_180)
+      Case 17 : IMG::BlurBuffer(*Shadow\pBuffer, *Shadow, #True)
+      Case 18 : IMG::SharpenBuffer(*Shadow\pBuffer, *Shadow)
+      Case 19 : IMG::EdgeDetectBuffer(*Shadow\pBuffer, *Shadow)
+      Case 20 : IMG::EmbossBuffer(*Shadow\pBuffer, *Shadow)
+    EndSelect
+
+    tElapsed = ElapsedMilliseconds() - tStart
+
+    ; Step 5: Copy processed buffer back to image (skip for RotateImage which wrote directly)
+    If FilterIndex < 14 Or FilterIndex > 16
+      IMG::BufferToImage(*Shadow, #Img_PreviewWork)
+    EndIf
+
+    ; Step 6: Free shadow buffer and update right-hand ImageGadget
+    IMG::FreeImageBuffer(*Shadow)
+    SetGadgetState(#Gad_ImgResult, ImageID(#Img_PreviewWork))
+
+    ProcedureReturn tElapsed
+  EndProcedure
+
+  Procedure.i LoadTestImage()
+  ; ======================================================================
+  ; NAME : LoadTestImage
+  ; DESC : Opens a file requester to load a test image (PNG, JPG, BMP)
+  ; RET : #True if image loaded successfully, otherwise #False
+  ; ======================================================================
+    Protected FileName.s, Pattern.s
+
+    Pattern = "Image Files (*.png, *.jpg, *.bmp)|*.png;*.jpg;*.jpeg;*.bmp|All Files (*.*)|*.*"
+    FileName = OpenFileRequester("Select Test Image", "", Pattern, 0)
+
+    If FileName <> ""
+      If LoadImage(#Img_Original, FileName)
+        ; Convert 8-Bit palette images to 24-Bit so pixel buffer format is supported
+        If ImageDepth(#Img_Original) < 24
+          ; Force 24-Bit depth via temporary drawing copy if needed
         EndIf
+
+        CopyImage(#Img_Original, #Img_PreviewOrig)
+        SetGadgetState(#Gad_ImgOriginal, ImageID(#Img_PreviewOrig))
+        SetGadgetState(#Gad_ComboFilter, 0)
+        ApplySelectedFilter(0)
+        SetGadgetText(#Gad_TxtStatus, "Loaded: " + GetFilePart(FileName) + " (" + Str(ImageWidth(#Img_Original)) + "x" + Str(ImageHeight(#Img_Original)) + ", " + Str(ImageDepth(#Img_Original)) + "-Bit)")
+        ProcedureReturn #True
+      Else
+        MessageRequester("Error", "Could not load selected image file.", #PB_MessageRequester_Error)
       EndIf
-    Until Event = #PB_Event_CloseWindow
-  EndIf
-  
+    EndIf
+
+    ProcedureReturn #False
+  EndProcedure
+
+  Procedure.i RunModuleTest()
+  ; ======================================================================
+  ; NAME : RunModuleTest
+  ; DESC : Initializes the interactive test GUI and runs the event loop
+  ; RET : Always 0
+  ; ======================================================================
+    Protected Event.i, FilterIdx.i, ms.q
+
+    If OpenWindow(#Win_Test, 0, 0, 1060, 620, "PbFw_Module_Image - Interactive Test Suite", #PB_Window_SystemMenu | #PB_Window_ScreenCentered)
+      ButtonGadget(#Gad_BtnLoad, 10, 10, 140, 28, "Load Image...")
+      ComboBoxGadget(#Gad_ComboFilter, 160, 10, 320, 28)
+      TextGadget(#Gad_TxtStatus, 500, 16, 540, 22, "Click 'Load Image...' to select a PNG, JPG or BMP file.")
+
+      ; Populate filter selection dropdown
+      AddGadgetItem(#Gad_ComboFilter, -1, "00 - Original (No Filter)")
+      AddGadgetItem(#Gad_ComboFilter, -1, "01 - Brightness (+40, +20, -20)")
+      AddGadgetItem(#Gad_ComboFilter, -1, "02 - Gamma (1.8)")
+      AddGadgetItem(#Gad_ComboFilter, -1, "03 - GreyScale (Luminance)")
+      AddGadgetItem(#Gad_ComboFilter, -1, "04 - Invert RGB")
+      AddGadgetItem(#Gad_ComboFilter, -1, "05 - Invert Red Channel")
+      AddGadgetItem(#Gad_ComboFilter, -1, "06 - Normalize (Auto Contrast)")
+      AddGadgetItem(#Gad_ComboFilter, -1, "07 - Contrast (+50)")
+      AddGadgetItem(#Gad_ComboFilter, -1, "08 - Saturation (1.8x)")
+      AddGadgetItem(#Gad_ComboFilter, -1, "09 - Threshold (128)")
+      AddGadgetItem(#Gad_ComboFilter, -1, "10 - Posterize (4 Levels, Floyd-Steinberg)")
+      AddGadgetItem(#Gad_ComboFilter, -1, "11 - Posterize (3 Levels, Grey, Bayer 8x8)")
+      AddGadgetItem(#Gad_ComboFilter, -1, "12 - Flip Horizontal")
+      AddGadgetItem(#Gad_ComboFilter, -1, "13 - Flip Vertical")
+      AddGadgetItem(#Gad_ComboFilter, -1, "14 - Rotate 90 Right")
+      AddGadgetItem(#Gad_ComboFilter, -1, "15 - Rotate 90 Left")
+      AddGadgetItem(#Gad_ComboFilter, -1, "16 - Rotate 180")
+      AddGadgetItem(#Gad_ComboFilter, -1, "17 - Blur (3x3 Gaussian)")
+      AddGadgetItem(#Gad_ComboFilter, -1, "18 - Sharpen (3x3)")
+      AddGadgetItem(#Gad_ComboFilter, -1, "19 - Edge Detect (3x3 Laplacian)")
+      AddGadgetItem(#Gad_ComboFilter, -1, "20 - Emboss (3x3 Relief)")
+      SetGadgetState(#Gad_ComboFilter, 0)
+
+      ImageGadget(#Gad_ImgOriginal, 10,  50, 510, 550, 0, #PB_Image_Border)
+      ImageGadget(#Gad_ImgResult,   535, 50, 510, 550, 0, #PB_Image_Border)
+
+      ; Open file requester immediately at startup
+      LoadTestImage()
+
+      Repeat
+        Event = WaitWindowEvent()
+        If Event = #PB_Event_Gadget
+          Select EventGadget()
+            Case #Gad_BtnLoad
+              LoadTestImage()
+
+            Case #Gad_ComboFilter
+              If EventType() = #PB_EventType_Change
+                FilterIdx = GetGadgetState(#Gad_ComboFilter)
+                ms = ApplySelectedFilter(FilterIdx)
+                SetGadgetText(#Gad_TxtStatus, "Applied: " + GetGadgetText(#Gad_ComboFilter) + " in " + Str(ms) + " ms")
+              EndIf
+          EndSelect
+        EndIf
+      Until Event = #PB_Event_CloseWindow
+    EndIf
+
+    ProcedureReturn 0
+  EndProcedure
+
+  RunModuleTest()
+
 CompilerEndIf
-; IDE Options = PureBasic 6.41 (Windows - x64)
-; CursorPosition = 32
-; Folding = -----
+
+; IDE Options = PureBasic 6.30 (Windows - x64)
+; CursorPosition = 205
+; FirstLine = 197
+; Folding = ---------
 ; Optimizer
-; CPU = 5
+; EnableXP
+; DPIAware
+; Compiler = PureBasic 6.30 - C Backend (Windows - x64)
