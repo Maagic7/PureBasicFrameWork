@@ -22,6 +22,8 @@
 ; ===========================================================================
 ;{ ChangeLog: 
 
+; 2026/12/11 S.Maag : solved 3 faild Test (LineSegment_Distance, Ellipse_TangentToPoint,
+;                     Circle_TangentToPoint)
 ; 2026/11/03 S.Maag : added a lot of missing functions with AI Assistance
 ;                     AI generated Test and Demo App
 ; 2025/12/03 S.Maag : implemented some functions
@@ -848,8 +850,7 @@ Module M2Dd
     
     ProcedureReturn #False
   EndProcedure
-  
-  Procedure.d LineSegments_Distance(*L1PtA.TPoint2D, *L1PtB.TPoint2D, *L2PtA.TPoint2D, *L2PtB.TPoint2D)
+    
   ; ===========================================================================
   ; CAD APPLICATION CONTEXT & USAGE:
   ; ===========================================================================
@@ -858,38 +859,40 @@ Module M2Dd
   ;    segments. Handles crossing tracks (0.0), parallel buses, T-junctions, and 
   ;    degenerate zero-length segments cleanly without blind spots.
   ; ===========================================================================
+  Procedure.d LineSegments_Distance(*L1PtA.TPoint2D, *L1PtB.TPoint2D, *L2PtA.TPoint2D, *L2PtB.TPoint2D)
     Protected.TPoint2D DummyHit
     Protected.d ux, uy, vx, vy, wx, wy
     Protected.d a, b, c, d, e, D_denom
     Protected.d sc, sN, sD
     Protected.d tc, tN, tD
     Protected.d dx, dy
-    Protected.d eps = _Epsilon()
-  
+    Protected.d eps = 1e-12
+
     ; Fast-Path: If the two finite segments physically cross, distance is 0.0
     If LineSegments_Intersect(@DummyHit, *L1PtA, *L1PtB, *L2PtA, *L2PtB)
       ProcedureReturn 0.0
     EndIf
-  
+
     ux = *L1PtB\x - *L1PtA\x
     uy = *L1PtB\y - *L1PtA\y
     vx = *L2PtB\x - *L2PtA\x
     vy = *L2PtB\y - *L2PtA\y
     wx = *L1PtA\x - *L2PtA\x
     wy = *L1PtA\y - *L2PtA\y
-  
+
     a = ux * ux + uy * uy ; Squared length of segment 1
     b = ux * vx + uy * vy
     c = vx * vx + vy * vy ; Squared length of segment 2
     d = ux * wx + uy * wy
     e = vx * wx + vy * wy
-  
+
     D_denom = a * c - b * b
     sD = D_denom
     tD = D_denom
-  
+
     ; Compute the line parameters of the two closest points
-    If D_denom < eps
+    ; Scale tolerance by (a * c) so parallel long segments don't fail due to floating-point rounding
+    If D_denom <= eps * (a * c + 1.0)
       ; The segments are parallel or collinear
       sN = 0.0
       sD = 1.0
@@ -909,10 +912,9 @@ Module M2Dd
         tD = c
       EndIf
     EndIf
-  
+
     If tN < 0.0
       tN = 0.0
-      ; Recompute sc for this edge
       If -d < 0.0
         sN = 0.0
       ElseIf -d > a
@@ -923,7 +925,6 @@ Module M2Dd
       EndIf
     ElseIf tN > tD
       tN = tD
-      ; Recompute sc for this edge
       If (-d + b) < 0.0
         sN = 0.0
       ElseIf (-d + b) > a
@@ -933,27 +934,25 @@ Module M2Dd
         sD = a
       EndIf
     EndIf
-  
-    ; Division protection for degenerate zero-length segments
-    If Abs(sN) < eps
+
+    If Abs(sN) <= eps Or sD = 0.0
       sc = 0.0
     Else
       sc = sN / sD
     EndIf
-  
-    If Abs(tN) < eps
+
+    If Abs(tN) <= eps Or tD = 0.0
       tc = 0.0
     Else
       tc = tN / tD
     EndIf
-  
-    ; Difference vector between the two closest points on Segment 1 and Segment 2
+
     dx = wx + (sc * ux) - (tc * vx)
     dy = wy + (sc * uy) - (tc * vy)
-  
+
     ProcedureReturn Sqr(dx * dx + dy * dy)
   EndProcedure
-  
+ 
   ;- ----------------------------------------------------------------------
   ;- Rectangle Functions
   ;- ----------------------------------------------------------------------
@@ -1438,7 +1437,7 @@ Module M2Dd
     Next i
   
     ; If no valid determinant was found after both iterations (collinear points)
-    If IsNAN(lambda)
+    If IsNaN(lambda)
       *OutPtCenter\x = 0.0
       *OutPtCenter\y = 0.0
       ProcedureReturn -1.0
@@ -3126,10 +3125,15 @@ Module M2Dd
     dx = *Pt\x - *CenterPt\x        ; X-Distance between Point and CenterOfCircle
     dy = *Pt\y - *CenterPt\y        ; Y-Distance between Point and CenterOfCircle
     
-    d = ATan2(dx, dy)               ; Angle betwwen Point Pt and CircleCenter
-    b = Sqr(dx *dx + dy *dy)        ; absolute Distance between Point and CenterOfCircle
+    b = Sqr(dx * dx + dy * dy)      ; absolute Distance between Point and CenterOfCircle
+    If Radius <= 0.0 Or b <= Radius
+      *OutT1\x = 0.0 : *OutT1\y = 0.0
+      *OutT2\x = 0.0 : *OutT2\y = 0.0
+      ProcedureReturn #False
+    EndIf
     
-    th = ACos(Radius/b)             ; Angle between Line b and Radius  
+    d  = ATan2(dx, dy)              ; Angle between Point Pt and CircleCenter
+    th = ACos(Radius / b)           ; Angle between Line b and Radius  
     d1 = d + th                     ; direction angle of point T1 from C
     d2 = d - th                     ; direction angle of point T2 from C
     
@@ -3143,6 +3147,7 @@ Module M2Dd
       \y = *CenterPt\y + Radius * Sin(d2)    
     EndWith 
     
+    ProcedureReturn #True    
   EndProcedure
   
   ;- ----------------------------------------------------------------------
@@ -3865,32 +3870,25 @@ Module M2Dd
       ProcedureReturn #False
     EndIf
   
+   ; Step 4: Solve intersection of the polar line with the ellipse equation
+    denom = a2 * nx * nx + b2 * ny * ny
+    If denom = 0.0
+      ProcedureReturn #False
+    EndIf
+  
     x0 = c * a2 * nx / denom
     y0 = c * b2 * ny / denom
-    
-    If Abs(nx) > Abs(ny)
-      clip = a2 * b2 * nx * nx - b2 * c * c + b2 * b2 * ny * ny
-      If clip < 0.0 : ProcedureReturn #False : EndIf
-      
-      d = Sqr(clip)
-      
-      *OutT1\x = x0 + (b2 * ny * d) / denom
-      *OutT1\y = y0 - (a2 * nx * b2 * ny * d) / (denom * b2 * nx) ; kürzt sich sauber zu: y0 - (a2 * ny * d) / denom
-      
-      *OutT2\x = x0 - (b2 * ny * d) / denom
-      *OutT2\y = y0 + (a2 * ny * d) / denom ; <-- Hier stand vorher fälschlich *OutT2\x!
-    Else
-      clip = a2 * b2 * ny * ny - a2 * c * c + a2 * a2 * nx * nx
-      If clip < 0.0 : ProcedureReturn #False : EndIf
-      
-      d = Sqr(clip)
-      
-      *OutT1\x = x0 - (b2 * nx * d) / denom
-      *OutT1\y = y0 + (a2 * nx * d) / denom
-      
-      *OutT2\x = x0 + (b2 * nx * d) / denom
-      *OutT2\y = y0 - (a2 * nx * d) / denom
-    EndIf
+  
+    clip = denom - c * c
+    If clip < 0.0 : ProcedureReturn #False : EndIf
+  
+    d = Sqr(clip) / denom
+  
+    *OutT1\x = x0 + a2 * b2 * ny * d
+    *OutT1\y = y0 - a2 * b2 * nx * d
+  
+    *OutT2\x = x0 - a2 * b2 * ny * d
+    *OutT2\y = y0 + a2 * b2 * nx * d
     
     ; Step 5: Translate back to absolute world coordinates
     *OutT1\x + *CenterPt\x : *OutT1\y + *CenterPt\y
@@ -3899,91 +3897,6 @@ Module M2Dd
     ProcedureReturn #True
   EndProcedure
 
-  Procedure.i Ellipse_TangentToPoint_alt(*OutT1.TPoint2D, *OutT2.TPoint2D, *Pt.TPoint2D, *CenterPt.TPoint2D, R1.d, R2.d)
-    ; ===========================================================================
-    ; CAD APPLICATION CONTEXT & USAGE:
-    ; ===========================================================================
-    ; 1. SMOOTH SHIELD BOUNDARY CONNECTING:
-    ;    Computes the collision-free trajectory when connecting a signal trace to 
-    ;    the boundary of an elongated ground shield or specialized oval capacitor pad.
-    ;
-    ; 2. MECHANICAL SILKSCREEN CURVES:
-    ;    Generates the precise tangential endpoints needed to connect straight lines 
-    ;    to oval casing shapes when rendering mechanical silkscreen component drawings.
-    ; ===========================================================================
-    
-    Protected.d px, py, a2, b2, denom, clip
-    Protected.d nx, ny, c, x0, y0, d, s, tx, ty
-    
-    ; Clear output structures
-    *OutT1\x = 0.0 : *OutT1\y = 0.0
-    *OutT2\x = 0.0 : *OutT2\y = 0.0
-    
-    If R1 <= 0.0 Or R2 <= 0.0
-      ProcedureReturn #False
-    EndIf
-    
-    ; Step 1: Translate external point relative to ellipse center
-    px = *Pt\x - *CenterPt\x
-    py = *Pt\y - *CenterPt\y
-    
-    a2 = R1 * R1
-    b2 = R2 * R2
-    
-    ; Step 2: Verify if the external point lies strictly outside the ellipse
-    If (px * px) / a2 + (py * py) / b2 <= 1.0
-      ProcedureReturn #False ; No real tangents exist if point is inside or exactly on boundary
-    EndIf
-    
-    ; Step 3: Compute the line equation coefficients of the polar line (nx*x + ny*y = c)
-    nx = px / a2
-    ny = py / b2
-    c  = 1.0
-    
-    ; Step 4: Solve intersection of the polar line with the ellipse equation
-    ; Handle case to avoid division by zero when nx or ny approaches zero
-    If Abs(nx) > Abs(ny)
-      denom = a2 * nx * nx + b2 * ny * ny
-      x0 = c * a2 * nx / denom
-      y0 = c * b2 * ny / denom
-      
-      clip = a2 * b2 * nx * nx - b2 * c * c + b2 * b2 * ny * ny
-      If clip < 0.0 : ProcedureReturn #False : EndIf
-      
-      d = Sqr(clip)
-      s = b2 * ny * d / (denom * nx)
-      
-      ; Calculate the two tangent contact points
-      *OutT1\x = x0 + b2 * ny * d / denom
-      *OutT1\y = y0 - a2 * nx * s / b2
-      
-      *OutT2\x = x0 - b2 * ny * d / denom
-      *OutT2\y = y0 + a2 * nx * s / b2
-    Else
-      denom = a2 * nx * nx + b2 * ny * ny
-      x0 = c * a2 * nx / denom
-      y0 = c * b2 * ny / denom
-      
-      clip = a2 * b2 * ny * ny - a2 * c * c + a2 * a2 * nx * nx
-      If clip < 0.0 : ProcedureReturn #False : EndIf
-      
-      d = Sqr(clip)
-      
-      ; Calculate the two tangent contact points
-      *OutT1\x = x0 - b2 * ny * (a2 * nx * d / (denom * ny)) / a2
-      *OutT1\y = y0 + a2 * nx * d / denom
-      
-      *OutT2\x = x0 + b2 * ny * (a2 * nx * d / (denom * ny)) / a2
-      *OutT2\y = y0 - a2 * nx * d / denom
-    EndIf
-    
-    ; Step 5: Translate back to absolute world coordinates
-    *OutT1\x + *CenterPt\x : *OutT1\y + *CenterPt\y
-    *OutT2\x + *CenterPt\x : *OutT2\y + *CenterPt\y
-    
-    ProcedureReturn #True
-  EndProcedure
-  
   ;- ----------------------------------------------------------------------
   ;- EllipseSector Functions
   ;- ----------------------------------------------------------------------
@@ -5638,7 +5551,8 @@ CompilerEndIf
 
 
 ; IDE Options = PureBasic 6.50 (Windows - x64)
-; CursorPosition = 35
+; CursorPosition = 34
+; FirstLine = 100
 ; Folding = -------------------
 ; Optimizer
 ; CPU = 5
