@@ -3,7 +3,7 @@
 ;  NAME: Module Wind [Wind::]
 ;  DESC: Modul for Wind and Airflow calculations
 ;  DESC: 
-;  SOURCES: td_lib from Bernd Kuemmel
+;  SOURCES: 
 ; ===========================================================================
 ;
 ; AUTHOR   :  Stefan Maag
@@ -681,9 +681,8 @@ CompilerIf #PB_Compiler_IsMainFile
   Test_EN()
 CompilerEndIf
 
-; IDE Options = PureBasic 6.41 (Windows - x64)
-; CursorPosition = 29
-; FirstLine = 5
+; IDE Options = PureBasic 6.50 (Windows - x64)
+; CursorPosition = 5
 ; Folding = ----
 ; DPIAware
 ; CPU = 5
