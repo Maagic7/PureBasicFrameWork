@@ -17,14 +17,14 @@
 ; AUTHOR   :  Stefan Maag
 ; COAUTHOR :  Google Gemini (free version with Browser frontend)
 ; DATE     :  2025/04/21
-; VERSION  :  0.51 untested Developer Version
+; VERSION  :  0.52 untested Developer Version
 ; COMPILER :  PureBasic 6.0 and higher
 ; OS       :  All
 ; LICENCE  :  MIT License see https://opensource.org/license/mit/
 ;             or \PbFramWork\MitLicence.txt
 ; ===========================================================================
 ;{ ChangeLog: 
-
+; 2026/11/16 S.Maag : added: FFT 2D Signal Conversions
 ; 2026/10/18 S.Maag : Addes Continous Interpolation and LFO Lo Frequency OSC
 ;                     addes split version vor FFT and IFFT using 2 Arrays for
 ;                     Real and Imag part
@@ -65,6 +65,8 @@
 ; where Magnitude dictates the size of the hand, and Phase sets its exact angle.
 ; ===================================================================================
 
+; XIncludeFile "PbFw_Module_DSP.pb"            ; DSP::        Digital Signal Processing
+
 ;- ----------------------------------------------------------------------
 ;- Include Files
 ;  ----------------------------------------------------------------------
@@ -72,8 +74,8 @@
 XIncludeFile "..\PbFw_Module_PX.pb"            ; PX::        Purebasic Extention Module
 XIncludeFile "..\PbFw_Module_PbFw.pb"          ; PbFw::      FrameWork control Module
 XIncludeFile "..\PbFw_Module_Debug.pb"         ; DBG::       Debug Module
-XIncludeFile "..\Math\PbFw_Module_Complex.pb"  ; Complex::   Complex Math Module
 XIncludeFile "..\PbFw_Module_Bit.pb"           ; Bit::       Bit operations
+XIncludeFile "..\Math\PbFw_Module_Complex.pb"  ; Complex::   Complex Math Module
 
 ; XIncludeFile ""
 
@@ -115,6 +117,23 @@ DeclareModule DSP
     PCor.d      ; Valore corrente del Parametro associato.
   EndStructure
   
+  Structure TSTFTData
+    Frames.i        ; Number of time frames (X-axis)
+    Bins.i          ; Number of frequency bins per frame (= WindowSize / 2 + 1)
+    WindowSize.i    ; FFT window size in samples (e.g., 1024)
+    HopSize.i       ; Step size between frames in samples (e.g., 256)
+    SampleRate.d    ; Audio sampling rate in Hz
+    IsDB.i          ; #True = values stored in dBFS, #False = linear magnitudes
+    Array Mag.d(0)  ; Contiguous 1D buffer [Frames * Bins], index = Frame * Bins + Bin
+  EndStructure
+  
+  ; this is the macro to address the Value of a Frame and Bin
+  Macro mac_STFT_Val(_STFTData, _Frame, _Bin)
+    _STFTData\Mag((_Frame) * _STFTData\Bins + (_Bin))
+  EndMacro
+
+  Declare.i STFT_Data(Array InputSignal.d(1), SignalLength.i, WindowSize.i, HopSize.i, SampleRate.d, FiltWinType.i, WindowParam.d, *Out.TSTFTData, OutputDB.i = #True)
+
   ; https://de.wikipedia.org/wiki/Fensterfunktion
   ; https://en.wikipedia.org/wiki/Window_function
   
@@ -174,6 +193,9 @@ DeclareModule DSP
   ; Welch           : A simple parabolic curve that drops To zero at the boundaries, offering low computational complexity
   ;                   Excellent for real-time mobile DSP applications due to its extremely low mathematical and CPU complexity
   
+  ; Normalizes a Double audio buffer so its peak amplitude matches TargetPeak (e.g. 0.95)
+  Declare.d Normalize(Array Buffer.d(1), NumSamples.i, TargetPeak.d = 0.95)
+
   ; ----------------------------------------------------------------------
   ;- FFT Fast Fourier Transformation
   ; ----------------------------------------------------------------------
@@ -195,12 +217,42 @@ DeclareModule DSP
   ; Performs an inverse Fast Fourier Transformation (In-Place, Radix-2 Cooley-Tukey).
   ; Using splited Arrays for Real and Imag Part
   Declare IFFT_Radix2_Split(Array Real.d(1), Array Imag.d(1), N)
-  
+    
+  Declare.i STFT_Data(Array InputSignal.d(1), SignalLength.i, WindowSize.i, HopSize.i, SampleRate.d, FiltWinType.i, WindowParam.d, *Out.TSTFTData, OutputDB.i = #True)
+
   ; Computes a flat 2D magnitude spectrum (dB scale) across a shifting time-domain signal.
   Declare.i STFT(Array InputSignal.d(1), SignalLength.i, WindowSize.i, HopSize.i, FiltWinType.i, WindowParam.d, Array OutputMag.d(1))
   
   ; Extracts the magnitude spectrum (Linear or Decibel) from the complex FFT array.
   Declare.i GetMagnitudeSpectrum(Array Z.Complex::TComplex(1), N.i, Array Mag.d(1), AsDecibels.i = #False, RefLevel.d = 1.0)
+  
+  ; Combines magnitude of SrcMag with phase of SrcPhase on 1D split FFT arrays
+  Declare.i CombineMagPhase1D_Split(Array SrcMagRe.d(1), Array SrcMagIm.d(1), Array SrcPhaseRe.d(1), Array SrcPhaseIm.d(1), Array DstRe.d(1), Array DstIm.d(1), N.i, Blend.d = 1.0)
+
+  ; ----------
+  ; 2D Fourier Transformation -> for Images ...
+  ; Performs a 2D forward Fast Fourier Transformation (In-Place, Radix-2).
+  ; Width and Height must be powers of 2.
+  Declare.i FFT2D_cmplx(Array Z.Complex::TComplex(2), Width.i, Height.i)
+
+  ; Performs a 2D inverse Fast Fourier Transformation (In-Place, Radix-2).
+  ; Width and Height must be powers of 2.
+  Declare.i IFFT2D_cmplx(Array Z.Complex::TComplex(2), Width.i, Height.i)
+
+  ; Combines the magnitude of SourceMag with the phase of SourcePhase into Dest.
+  Declare.i CombineMagPhase2D(Array SourceMag.Complex::TComplex(2), Array SourcePhase.Complex::TComplex(2), Array Dest.Complex::TComplex(2), Width.i, Height.i, Blend.d = 1.0)
+  
+    ; Performs a 2D forward Fast Fourier Transformation (In-Place, Radix-2).
+  ; Using split 2D arrays for Real and Imag parts. Width and Height must be powers of 2.
+  Declare.i FFT2D_Split(Array Real.d(2), Array Imag.d(2), Width.i, Height.i)
+
+  ; Performs a 2D inverse Fast Fourier Transformation (In-Place, Radix-2).
+  ; Using split 2D arrays for Real and Imag parts. Width and Height must be powers of 2.
+  Declare.i IFFT2D_Split(Array Real.d(2), Array Imag.d(2), Width.i, Height.i)
+
+  ; Combines the magnitude of SourceMag with the phase of SourcePhase using split 2D arrays.
+  ; Blend controls the phase interpolation (0.0 = SourceMag phase, 1.0 = SourcePhase phase).
+  Declare.i CombineMagPhase2D_Split(Array SrcMagRe.d(2), Array SrcMagIm.d(2), Array SrcPhaseRe.d(2), Array SrcPhaseIm.d(2), Array DstRe.d(2), Array DstIm.d(2), Width.i, Height.i, Blend.d = 1.0)
 
   ; ----------------------------------------------------------------------
   ;- Digital Filters
@@ -431,6 +483,9 @@ DeclareModule DSP
   Declare.i FIR_InitState(*State.TFirState, NumTaps.i)
   Declare.i FIR_ProcessBlock(Array Signal.d(1), Length.i, *Cfg.TFirConfig, *State.TFirState)
   
+  ; Designs 3 linear-phase FIR filters (Low < LowHz, Mid LowHz..HighHz, High > HighHz) with identical group delay
+  Declare.i FIR_Design3BandLinearPhase(SampleRate.d, LowHz.d, HighHz.d, NumTaps.i, *LowCfg.TFirConfig, *MidCfg.TFirConfig, *HighCfg.TFirConfig)
+  
   ; ----------------------------------------------------------------------
 
   ; --- Fast Frequency-Domain Convolution ---
@@ -501,7 +556,29 @@ DeclareModule DSP
   
   Declare LFO_Init(*State.TLfoState, SampleRate.d, Frequency.d)
   Declare.d LFO_NextSine(*State.TLfoState)
+  
+  ; ----------------------------------------------------------------------
+  ;- Synthesis & Formant Generation
+  ; ----------------------------------------------------------------------
 
+  Structure TFormantParams
+    F1.d       ; 1st Formant center frequency in Hz (e.g., 550.0)
+    F2.d       ; 2nd Formant center frequency in Hz (e.g., 1550.0)
+    F3.d       ; 3rd Formant center frequency in Hz (e.g., 2500.0)
+    BW1.d      ; 1st Formant bandwidth in Hz (default ~85.0)
+    BW2.d      ; 2nd Formant bandwidth in Hz (default ~115.0)
+    BW3.d      ; 3rd Formant bandwidth in Hz (default ~160.0)
+    VowelMix.d ; Upper formant blend factor (0.0 = nasal/closed, 1.0 = open vowel)
+  EndStructure
+
+  ; Finds the dominant frequency in Hz within [MinHz..MaxHz] from a complex FFT array.
+  ; Uses parabolic interpolation across adjacent FFT bins for sub-bin accuracy.
+  Declare.d FindBandPeakHz(Array Z.Complex::TComplex(1), FFTSize.i, SampleRate.d, MinHz.d, MaxHz.d)
+  
+  ; Synthesizes a single harmonic glottal sample shaped by a 3-formant Lorentzian filter bank.
+  ; OscPhase() must be an array of at least MaxHarmonics + 1 elements for continuous phase tracking.
+  Declare.d Synth_FormantHarmonics(BasePitchHz.d, SampleRate.d, *Formants.TFormantParams, Array OscPhase.d(1), MaxHarmonics.i = 24)
+  
 EndDeclareModule
 
 Module DSP
@@ -528,6 +605,24 @@ Module DSP
     Wend
     
     ProcedureReturn sum
+  EndProcedure
+  
+  Procedure.d Normalize(Array Buffer.d(1), NumSamples.i, TargetPeak.d = 0.95)
+    Protected i.i, maxVal.d = 0.0, absVal.d, scale.d
+    If NumSamples <= 0 : ProcedureReturn 0.0 : EndIf
+
+    For i = 0 To NumSamples - 1
+      absVal = Abs(Buffer(i))
+      If absVal > maxVal : maxVal = absVal : EndIf
+    Next
+
+    If maxVal > 1e-12
+      scale = TargetPeak / maxVal
+      For i = 0 To NumSamples - 1
+        Buffer(i) * scale
+      Next
+    EndIf
+    ProcedureReturn maxVal
   EndProcedure
 
   Procedure.i FilterWindowType(Array outWinType.TFilterWindowData(1))
@@ -762,7 +857,7 @@ Module DSP
   EndProcedure
   
   ;- ----------------------------------------------------------------------
-  ;- FFT
+  ;- FFT 1D (Audio)
   ;- ----------------------------------------------------------------------
  
   ; TIME-FREQUENCY ANALYSIS & SPECTRAL DOMAIN ENGINE
@@ -1065,6 +1160,75 @@ Module DSP
     Wend
   EndProcedure
 
+  ; ============================================================================
+  ; NAME: STFT_Data
+  ; DESC: Computes a Short-Time Fourier Transformation (STFT) on a 1D input
+  ; DESC: signal and stores the flat magnitude matrix along with metadata.
+  ; VAR(InputSignal.d(1)) : Raw input audio data (time domain, mono)
+  ; VAR(SignalLength.i) : Total number of samples in InputSignal()
+  ; VAR(WindowSize.i) : FFT window size (power of 2, e.g., 1024, 2048)
+  ; VAR(HopSize.i) : Hop step size between consecutive frames in samples
+  ; VAR(SampleRate.d) : Sampling frequency in Hz
+  ; VAR(FiltWinType.i) : Window function ID for ApplyFilterWindow()
+  ; VAR(WindowParam.d) : Optional parameter for parametric windows (Kaiser/Gauss)
+  ; VAR(*Out.TSTFTData) : Pointer to destination TSTFTData structure
+  ; VAR(OutputDB.i) : #True to output normalized dBFS values, #False for linear
+  ; RET.i : Total number of generated frames (0 on error)
+  ; ============================================================================
+  Procedure.i STFT_Data(Array InputSignal.d(1), SignalLength.i, WindowSize.i, HopSize.i, SampleRate.d, FiltWinType.i, WindowParam.d, *Out.TSTFTData, OutputDB.i = #True)
+    Protected i.i, sampleIdx.i, frameIdx.i, totalFrames.i
+    Protected halfN.i = WindowSize / 2
+
+    If *Out = 0 Or SignalLength < WindowSize Or WindowSize <= 2 Or HopSize <= 0
+      ProcedureReturn 0
+    EndIf
+
+    totalFrames = 1 + Int((SignalLength - WindowSize) / HopSize)
+    If totalFrames <= 0 : ProcedureReturn 0 : EndIf
+
+    *Out\Frames     = totalFrames
+    *Out\Bins       = halfN + 1
+    *Out\WindowSize = WindowSize
+    *Out\HopSize    = HopSize
+    *Out\SampleRate = SampleRate
+    *Out\IsDB       = OutputDB
+
+    Dim *Out\Mag(totalFrames * (*Out\Bins) - 1)
+    Dim WorkFrame.Complex::TComplex(WindowSize - 1)
+
+    Protected invNorm.d      = 2.0 / WindowSize
+    Protected log10Factor.d  = 20.0 / Log(10.0)
+    Protected minThreshold.d = 1e-10
+    Protected outputOffset.i, r.d, im.d, mag.d
+
+    For frameIdx = 0 To totalFrames - 1
+      sampleIdx = frameIdx * HopSize
+
+      For i = 0 To WindowSize - 1
+        WorkFrame(i)\re = InputSignal(sampleIdx + i)
+        WorkFrame(i)\im = 0.0
+      Next
+
+      ApplyFilterWindow(WorkFrame(), WindowSize, FiltWinType, WindowParam)
+      FFT_Radix2_cmplx(WorkFrame(), WindowSize)
+
+      outputOffset = frameIdx * (*Out\Bins)
+      For i = 0 To halfN
+        r   = WorkFrame(i)\re
+        im  = WorkFrame(i)\im
+        mag = Sqr(r * r + im * im) * invNorm
+
+        If OutputDB
+          If mag < minThreshold : mag = minThreshold : EndIf
+          *Out\Mag(outputOffset + i) = Log(mag) * log10Factor
+        Else
+          *Out\Mag(outputOffset + i) = mag
+        EndIf
+      Next
+    Next frameIdx
+
+    ProcedureReturn totalFrames
+  EndProcedure
   
   ; Performs a Short-Time Fourier Transformation (STFT) on a 1D input signal.
   ; InputSignal():  The raw input audio data (Time domain, mono)
@@ -1187,6 +1351,251 @@ Module DSP
         Mag(I) = Sqr(real * real + imag * imag)
       Next
     EndIf
+  EndProcedure
+  
+  Procedure.i CombineMagPhase1D_Split(Array SrcMagRe.d(1), Array SrcMagIm.d(1), Array SrcPhaseRe.d(1), Array SrcPhaseIm.d(1), Array DstRe.d(1), Array DstIm.d(1), N.i, Blend.d = 1.0)
+    Protected i.i, magA.d, phaseA.d, phaseB.d, finalPhase.d
+    If N <= 0 : ProcedureReturn #False : EndIf
+
+    For i = 0 To N - 1
+      magA   = Sqr(SrcMagRe(i) * SrcMagRe(i) + SrcMagIm(i) * SrcMagIm(i))
+      phaseB = ATan2(SrcPhaseRe(i), SrcPhaseIm(i))
+
+      If Blend >= 1.0
+        finalPhase = phaseB
+      ElseIf Blend <= 0.0
+        finalPhase = ATan2(SrcMagRe(i), SrcMagIm(i))
+      Else
+        phaseA     = ATan2(SrcMagRe(i), SrcMagIm(i))
+        finalPhase = phaseA * (1.0 - Blend) + phaseB * Blend
+      EndIf
+
+      DstRe(i) = magA * Cos(finalPhase)
+      DstIm(i) = magA * Sin(finalPhase)
+    Next
+    ProcedureReturn #True
+  EndProcedure
+
+  ;- ----------------------------------------------------------------------
+  ;- FFT 2D (Images)
+  ;- ----------------------------------------------------------------------
+  
+  ; ==========================================================================
+  ; 2D FAST FOURIER TRANSFORMATION (2D-FFT) & PHASE/MAGNITUDE PROCESSING
+  ; ==========================================================================
+  ; CONCEPT:
+  ; Any 2D data grid (images, heightmaps, audio spectrograms, or raw data) can
+  ; be interpreted as a 2D signal composed of horizontal and vertical sine/cosine
+  ; waves. FFT2D transforms spatial data (pixels/values) into the frequency
+  ; domain, splitting the information into two fundamental components:
+  ;
+  ;   1. MAGNITUDE (Amplitude):
+  ;      Represents the strength/contrast of frequencies (how much of each wave
+  ;      is present). Low frequencies near the corners represent smooth gradients
+  ;      and overall brightness; high frequencies represent fine details and noise.
+  ;
+  ;   2. PHASE (Wave Alignment):
+  ;      Represents the exact spatial position and timing of all waves relative to
+  ;      each other. Surprisingly, the Phase holds almost the entire structural
+  ;      information (edges, shapes, contours, and layout) of an image or dataset!
+  ;
+  ; WHAT YOU CAN DO WITH THIS:
+  ;   * Phase Swapping & Morphing (Demo Effects):
+  ;     Combine the Magnitude of Image A with the Phase of Image B using
+  ;     CombineMagPhase2D_Split(). The result will clearly show the shapes and
+  ;     structures of Image B rendered with the contrast/colors of Image A.
+  ;     Animating the 'Blend' parameter (0.0 -> 1.0) creates a wave-like morph.
+  ;
+  ;   * Frequency-Domain Filtering (Blur, Sharpen, Edge Detection):
+  ;     Zeroing out high-frequency bins before calling IFFT2D produces a fast,
+  ;     artifact-free low-pass blur. Zeroing out low frequencies acts as a
+  ;     high-pass edge detector.
+  ;
+  ;   * Periodic Noise Removal & Texture Synthesis:
+  ;     Remove regular scanlines or patterns by attenuating specific frequency
+  ;     spikes, or randomize phases while keeping magnitudes to generate organic,
+  ;     tileable textures (procedural clouds, noise, water surfaces).
+  ;
+  ; USAGE WORKFLOW (Split Arrays):
+  ;   1. Convert image to 2D arrays via IMG::ImageToSignal2D() (Width/Height = 2^n)
+  ;   2. Transform to frequency domain: DSP::FFT2D_Split(Re(), Im(), W, H)
+  ;   3. Manipulate frequencies, magnitudes, or phases (e.g. CombineMagPhase2D_Split)
+  ;   4. Transform back to spatial domain: DSP::IFFT2D_Split(Re(), Im(), W, H)
+  ;   5. Write result back to image via IMG::Signal2DToImage()
+  ; ==========================================================================
+
+  ; Internal helper For 2D forward (Direction = 1) And inverse (Direction = -1) FFT.
+  Procedure.i Internal_FFT2D_cmplx(Array Z.Complex::TComplex(2), Width.i, Height.i, Direction.i)
+    Protected x.i, y.i
+    Protected Dim Row.Complex::TComplex(Width - 1)
+    Protected Dim Col.Complex::TComplex(Height - 1)
+
+    ; 1. Transform all rows (X-axis)
+    For y = 0 To Height - 1
+      For x = 0 To Width - 1
+        Row(x) = Z(x, y)
+      Next
+
+      If Direction = 1
+        FFT_Radix2_cmplx(Row(), Width)
+      Else
+        IFFT_Radix2_cmplx(Row(), Width)
+      EndIf
+
+      For x = 0 To Width - 1
+        Z(x, y) = Row(x)
+      Next
+    Next
+
+    ; 2. Transform all columns (Y-axis)
+    For x = 0 To Width - 1
+      For y = 0 To Height - 1
+        Col(y) = Z(x, y)
+      Next
+
+      If Direction = 1
+        FFT_Radix2_cmplx(Col(), Height)
+      Else
+        IFFT_Radix2_cmplx(Col(), Height)
+      EndIf
+
+      For y = 0 To Height - 1
+        Z(x, y) = Col(y)
+      Next
+    Next
+
+    ProcedureReturn #True
+  EndProcedure
+
+  ; Performs a 2D forward Fast Fourier Transformation (In-Place, Radix-2).
+  Procedure.i FFT2D_cmplx(Array Z.Complex::TComplex(2), Width.i, Height.i)
+    ProcedureReturn Internal_FFT2D_cmplx(Z(), Width, Height, 1)
+  EndProcedure
+
+  ; Performs a 2D inverse Fast Fourier Transformation (In-Place, Radix-2).
+  Procedure.i IFFT2D_cmplx(Array Z.Complex::TComplex(2), Width.i, Height.i)
+    ProcedureReturn Internal_FFT2D_cmplx(Z(), Width, Height, -1)
+  EndProcedure
+
+  ; Combines the magnitude spectrum of SourceMag with the phase spectrum of SourcePhase.
+  Procedure.i CombineMagPhase2D(Array SourceMag.Complex::TComplex(2), Array SourcePhase.Complex::TComplex(2), Array Dest.Complex::TComplex(2), Width.i, Height.i, Blend.d = 1.0)
+    Protected x.i, y.i
+    Protected MagA.d, PhaseA.d, PhaseB.d, FinalPhase.d
+
+    For y = 0 To Height - 1
+      For x = 0 To Width - 1
+        ; Extract magnitude from SourceMag
+        MagA = Sqr(SourceMag(x, y)\re * SourceMag(x, y)\re + SourceMag(x, y)\im * SourceMag(x, y)\im)
+        
+        ; Extract phase angle from SourcePhase (Note: PureBasic uses ATan2(x, y) -> Real, Imag)
+        PhaseB = ATan2(SourcePhase(x, y)\re, SourcePhase(x, y)\im)
+
+        If Blend >= 1.0
+          FinalPhase = PhaseB
+        ElseIf Blend <= 0.0
+          FinalPhase = ATan2(SourceMag(x, y)\re, SourceMag(x, y)\im)
+        Else
+          PhaseA = ATan2(SourceMag(x, y)\re, SourceMag(x, y)\im)
+          FinalPhase = PhaseA * (1.0 - Blend) + PhaseB * Blend
+        EndIf
+
+        ; Reconstruct complex number from magnitude and phase
+        Dest(x, y)\re = MagA * Cos(FinalPhase)
+        Dest(x, y)\im = MagA * Sin(FinalPhase)
+      Next
+    Next
+
+    ProcedureReturn #True
+  EndProcedure
+  
+    ; Internal helper for 2D forward (Direction = 1) and inverse (Direction = -1) Split-FFT.
+  Procedure.i Internal_FFT2D_Split(Array Real.d(2), Array Imag.d(2), Width.i, Height.i, Direction.i)
+    Protected x.i, y.i
+    Protected Dim RowRe.d(Width - 1)
+    Protected Dim RowIm.d(Width - 1)
+    Protected Dim ColRe.d(Height - 1)
+    Protected Dim ColIm.d(Height - 1)
+
+    ; 1. Transform all rows (X-axis)
+    For y = 0 To Height - 1
+      For x = 0 To Width - 1
+        RowRe(x) = Real(x, y)
+        RowIm(x) = Imag(x, y)
+      Next
+
+      If Direction = 1
+        FFT_Radix2_Split(RowRe(), RowIm(), Width)
+      Else
+        IFFT_Radix2_Split(RowRe(), RowIm(), Width)
+      EndIf
+
+      For x = 0 To Width - 1
+        Real(x, y) = RowRe(x)
+        Imag(x, y) = RowIm(x)
+      Next
+    Next
+
+    ; 2. Transform all columns (Y-axis)
+    For x = 0 To Width - 1
+      For y = 0 To Height - 1
+        ColRe(y) = Real(x, y)
+        ColIm(y) = Imag(x, y)
+      Next
+
+      If Direction = 1
+        FFT_Radix2_Split(ColRe(), ColIm(), Height)
+      Else
+        IFFT_Radix2_Split(ColRe(), ColIm(), Height)
+      EndIf
+
+      For y = 0 To Height - 1
+        Real(x, y) = ColRe(y)
+        Imag(x, y) = ColIm(y)
+      Next
+    Next
+
+    ProcedureReturn #True
+  EndProcedure
+
+  ; Performs a 2D forward Fast Fourier Transformation (In-Place, Radix-2) on split arrays.
+  Procedure.i FFT2D_Split(Array Real.d(2), Array Imag.d(2), Width.i, Height.i)
+    ProcedureReturn Internal_FFT2D_Split(Real(), Imag(), Width, Height, 1)
+  EndProcedure
+
+  ; Performs a 2D inverse Fast Fourier Transformation (In-Place, Radix-2) on split arrays.
+  Procedure.i IFFT2D_Split(Array Real.d(2), Array Imag.d(2), Width.i, Height.i)
+    ProcedureReturn Internal_FFT2D_Split(Real(), Imag(), Width, Height, -1)
+  EndProcedure
+
+  ; Combines the magnitude spectrum of SourceMag with the phase spectrum of SourcePhase (Split Arrays).
+  Procedure.i CombineMagPhase2D_Split(Array SrcMagRe.d(2), Array SrcMagIm.d(2), Array SrcPhaseRe.d(2), Array SrcPhaseIm.d(2), Array DstRe.d(2), Array DstIm.d(2), Width.i, Height.i, Blend.d = 1.0)
+    Protected x.i, y.i
+    Protected MagA.d, PhaseA.d, PhaseB.d, FinalPhase.d
+
+    For y = 0 To Height - 1
+      For x = 0 To Width - 1
+        ; Extract magnitude from SourceMag
+        MagA = Sqr(SrcMagRe(x, y) * SrcMagRe(x, y) + SrcMagIm(x, y) * SrcMagIm(x, y))
+
+        ; Extract phase angle from SourcePhase (Note: PureBasic uses ATan2(x, y) -> Real, Imag)
+        PhaseB = ATan2(SrcPhaseRe(x, y), SrcPhaseIm(x, y))
+
+        If Blend >= 1.0
+          FinalPhase = PhaseB
+        ElseIf Blend <= 0.0
+          FinalPhase = ATan2(SrcMagRe(x, y), SrcMagIm(x, y))
+        Else
+          PhaseA = ATan2(SrcMagRe(x, y), SrcMagIm(x, y))
+          FinalPhase = PhaseA * (1.0 - Blend) + PhaseB * Blend
+        EndIf
+
+        ; Reconstruct split real and imaginary parts from magnitude and phase
+        DstRe(x, y) = MagA * Cos(FinalPhase)
+        DstIm(x, y) = MagA * Sin(FinalPhase)
+      Next
+    Next
+
+    ProcedureReturn #True
   EndProcedure
 
   ;- ----------------------------------------------------------------------
@@ -2308,8 +2717,46 @@ Module DSP
     *State\WriteIdx = writeIdx
   EndProcedure
   
-  ;- Reverb/Hall
-    
+  Procedure.i FIR_Design3BandLinearPhase(SampleRate.d, LowHz.d, HighHz.d, NumTaps.i, *LowCfg.TFirConfig, *MidCfg.TFirConfig, *HighCfg.TFirConfig)
+    Protected i.i, halfM.i, m.d, fcLow.d, fcHigh.d, win.d, hLow.d, hHigh.d, sumLow.d = 0.0, sumHigh.d = 0.0
+    If NumTaps < 3 : NumTaps = 3 : EndIf
+    If (NumTaps & 1) = 0 : NumTaps + 1 : EndIf ; Odd tap count guarantees exact integer group delay = (NumTaps - 1) / 2
+
+    halfM  = (NumTaps - 1) / 2
+    fcLow  = LowHz / SampleRate
+    fcHigh = HighHz / SampleRate
+
+    *LowCfg\NumTaps = NumTaps  : Dim *LowCfg\Taps(NumTaps - 1)
+    *MidCfg\NumTaps = NumTaps  : Dim *MidCfg\Taps(NumTaps - 1)
+    *HighCfg\NumTaps = NumTaps : Dim *HighCfg\Taps(NumTaps - 1)
+
+    ; 1. Windowed-Sinc Linear-Phase Low-Pass prototypes (Blackman window)
+    For i = 0 To NumTaps - 1
+      m   = i - halfM
+      win = 0.42 - 0.5 * Cos((2.0 * #PI * i) / (NumTaps - 1)) + 0.08 * Cos((4.0 * #PI * i) / (NumTaps - 1))
+      If m = 0.0
+        hLow  = 2.0 * fcLow
+        hHigh = 2.0 * fcHigh
+      Else
+        hLow  = Sin(2.0 * #PI * fcLow * m) / (#PI * m)
+        hHigh = Sin(2.0 * #PI * fcHigh * m) / (#PI * m)
+      EndIf
+      *LowCfg\Taps(i)  = hLow * win
+      *HighCfg\Taps(i) = hHigh * win
+      sumLow  + *LowCfg\Taps(i)
+      sumHigh + *HighCfg\Taps(i)
+    Next
+
+    ; 2. Normalize DC gain to 1.0 and derive complementary Band-Pass & High-Pass with identical group delay!
+    For i = 0 To NumTaps - 1
+      *LowCfg\Taps(i) / sumLow
+      hHigh = *HighCfg\Taps(i) / sumHigh
+      *MidCfg\Taps(i)  = hHigh - *LowCfg\Taps(i)
+      *HighCfg\Taps(i) = Bool(i = halfM) * 1.0 - hHigh
+    Next
+    ProcedureReturn #True
+  EndProcedure
+  
   ; Pre-computes the FFT of a raw time-domain impulse response.
   ; RawIR():    Input array with the time-domain room impulse response (e.g. loaded from WAV)
   ; IrLen:      Number of samples in RawIR()
@@ -2982,6 +3429,128 @@ Module DSP
     ProcedureReturn Value
   EndProcedure
   
+  ;- ----------------------------------------------------------------------
+  ;- Synthesis & Formant Generation
+  ;- ----------------------------------------------------------------------
+  
+  ; ==========================================================================
+  ; NAME: FindBandPeakHz
+  ; DESC: Scans a complex FFT spectrum within a specified frequency band and
+  ;       returns the exact dominant peak frequency using parabolic interpolation.
+  ; VAR(Z): Complex FFT output array (size = FFTSize).
+  ; VAR(FFTSize): Total number of FFT bins (must be power of 2).
+  ; VAR(SampleRate): Audio sampling frequency in Hz.
+  ; VAR(MinHz): Lower search boundary in Hz.
+  ; VAR(MaxHz): Upper search boundary in Hz.
+  ; RET: Dominant peak frequency in Hz (or band center if silent).
+  ; ==========================================================================
+  Procedure.d FindBandPeakHz(Array Z.Complex::TComplex(1), FFTSize.i, SampleRate.d, MinHz.d, MaxHz.d)
+    Protected.i startBin, endBin, bin, bestBin
+    Protected.d binRes, mag, maxMag = -1.0
+    Protected.d mPrev, mCurr, mNext, denom, delta
+    
+    If FFTSize <= 2 Or SampleRate <= 0.0
+      ProcedureReturn (MinHz + MaxHz) * 0.5
+    EndIf
+    
+    binRes   = SampleRate / FFTSize
+    startBin = Int(MinHz / binRes)
+    endBin   = Int(MaxHz / binRes)
+    
+    ; Clamp search range to valid positive spectrum (1 to Nyquist - 2)
+    If startBin < 1 : startBin = 1 : EndIf
+    If endBin > (FFTSize / 2) - 2 : endBin = (FFTSize / 2) - 2 : EndIf
+    If startBin > endBin : ProcedureReturn (MinHz + MaxHz) * 0.5 : EndIf
+    
+    bestBin = startBin
+    
+    ; 1. Locate integer bin with maximum squared magnitude (avoids Sqr in loop)
+    For bin = startBin To endBin
+      mag = Z(bin)\re * Z(bin)\re + Z(bin)\im * Z(bin)\im
+      If mag > maxMag
+        maxMag  = mag
+        bestBin = bin
+      EndIf
+    Next
+    
+    If maxMag <= 1e-12
+      ProcedureReturn (MinHz + MaxHz) * 0.5
+    EndIf
+    
+    ; 2. Parabolic interpolation using true linear magnitudes around bestBin
+    mPrev = Sqr(Z(bestBin - 1)\re * Z(bestBin - 1)\re + Z(bestBin - 1)\im * Z(bestBin - 1)\im)
+    mCurr = Sqr(maxMag)
+    mNext = Sqr(Z(bestBin + 1)\re * Z(bestBin + 1)\re + Z(bestBin + 1)\im * Z(bestBin + 1)\im)
+    
+    denom = (mPrev - 2.0 * mCurr + mNext)
+    If Abs(denom) > 1e-12
+      delta = 0.5 * (mPrev - mNext) / denom
+      ; Clamp sub-bin offset to [-0.5 .. +0.5] for numerical safety
+      If delta < -0.5 : delta = -0.5 : ElseIf delta > 0.5 : delta = 0.5 : EndIf
+    Else
+      delta = 0.0
+    EndIf
+    
+    ProcedureReturn (bestBin + delta) * binRes
+  EndProcedure
+
+  ; ==========================================================================
+  ; NAME: Synth_FormantHarmonics
+  ; DESC: Generates one audio sample using a band-limited harmonic glottal
+  ;       source filtered through three parallel Lorentzian formant resonators.
+  ; VAR(BasePitchHz): Fundamental frequency f0 in Hz.
+  ; VAR(SampleRate): Output audio sampling rate in Hz.
+  ; VAR(*Formants): Pointer to TFormantParams defining F1..F3 and bandwidths.
+  ; VAR(OscPhase): Persistent phase accumulator array (size >= MaxHarmonics + 1).
+  ; VAR(MaxHarmonics): Maximum number of overtones to synthesize (default 24).
+  ; RET: Synthesized raw audio sample (unnormalized).
+  ; ==========================================================================
+  Procedure.d Synth_FormantHarmonics(BasePitchHz.d, SampleRate.d, *Formants.TFormantParams, Array OscPhase.d(1), MaxHarmonics.i = 24)
+    Protected.i h
+    Protected.d freqH, nyquistLimit, sig = 0.0
+    Protected.d g1, g2, g3, gainH, phaseInc, twoPi = 2.0 * #PI
+    
+    ; Cache formant parameters locally in CPU registers
+    Protected.d f1  = *Formants\F1
+    Protected.d f2  = *Formants\F2
+    Protected.d f3  = *Formants\F3
+    Protected.d invBW1 = 1.0 / *Formants\BW1
+    Protected.d invBW2 = 1.0 / *Formants\BW2
+    Protected.d invBW3 = 1.0 / *Formants\BW3
+    Protected.d mix    = *Formants\VowelMix
+    Protected.d d1, d2, d3
+    
+    nyquistLimit = SampleRate * 0.45 ; Safe anti-aliasing ceiling below Nyquist
+    
+    For h = 1 To MaxHarmonics
+      freqH = h * BasePitchHz
+      If freqH > nyquistLimit : Break : EndIf
+      
+      ; Lorentzian resonance curves: 1 / (1 + ((f - Fc) / BW)^2)
+      d1 = (freqH - f1) * invBW1
+      d2 = (freqH - f2) * invBW2
+      d3 = (freqH - f3) * invBW3
+      
+      g1 = 1.00 / (1.0 + d1 * d1)
+      g2 = 0.70 / (1.0 + d2 * d2)
+      g3 = 0.35 / (1.0 + d3 * d3)
+      
+      ; Spectral tilt 1/Sqrt(h) mimics natural glottal pulse roll-off
+      gainH = (g1 + mix * (g2 + g3)) / Sqr(h)
+      
+      ; Advance continuous phase accumulator (prevents clicks during pitch slides)
+      phaseInc = (twoPi * freqH) / SampleRate
+      OscPhase(h) + phaseInc
+      If OscPhase(h) >= twoPi
+        OscPhase(h) - twoPi
+      EndIf
+      
+      sig + gainH * Sin(OscPhase(h))
+    Next
+    
+    ProcedureReturn sig
+  EndProcedure
+
 EndModule
 
 ;- ----------------------------------------------------------------------
@@ -3101,9 +3670,9 @@ CompilerIf #False
   ; Pass the fresh RealPart() to your umschaltbares vScope to see the waveform
   ; smoothing on the screen using your Interpolate_Lagrange3 engine!
 CompilerEndIf
-; IDE Options = PureBasic 6.41 (Windows - x64)
-; CursorPosition = 3028
-; FirstLine = 2992
-; Folding = ----------
+; IDE Options = PureBasic 6.30 (Windows - x64)
+; CursorPosition = 255
+; FirstLine = 249
+; Folding = -------------
 ; Optimizer
 ; CPU = 5
