@@ -108,7 +108,7 @@
 ;- ----------------------------------------------------------------------
 ;- Include Files
 ;  ----------------------------------------------------------------------
-; XIncludeFile "PbFw_Module_Complex.pb"     ; PX::      Complex Math Module
+; XIncludeFile "PbFw_Module_Complex.pb"     ; Complex::    Complex Math Module
 
 XIncludeFile "..\PbFw_Module_PbFw.pb" ; PbFw::    FrameWork control Module
 XIncludeFile "..\PbFw_Module_Debug.pb" ; DBG::     Debug Module
@@ -146,7 +146,7 @@ DeclareModule Complex
   Declare.i CMul(*OUT.TComplex, *Z1.TComplex, *Z2.TComplex)
   Declare.i CDiv(*OUT.TComplex, *Z1.TComplex, *Z2.TComplex)
 
-  Declare.i CCon(*InOut.TComplex)
+  Declare.i CConj(*InOut.TComplex)
   Declare.i CInv(*OUT.TComplex, *Z.TComplex)
 
   Declare.i CPow(*OUT.TComplex, *Z.TComplex, N.i)
@@ -412,9 +412,9 @@ Module Complex
     ProcedureReturn *OUT
   EndProcedure
 
-  Procedure.i CCon(*InOut.TComplex)
+  Procedure.i CConj(*InOut.TComplex)
   ; ============================================================================
-  ; NAME: CCon
+  ; NAME: CConj
   ; DESC: Conjugate a Complex Number (change sign of i-Part)
   ; VAR(*InOut.TComplex): Pointer to complex Retrun Value OUT
   ; RET.i : *InOut or 0 if PointerException
@@ -1158,9 +1158,9 @@ CompilerIf #PB_Compiler_IsMainFile
 
 CompilerEndIf
 
-; IDE Options = PureBasic 6.41 (Windows - x64)
-; CursorPosition = 114
-; FirstLine = 108
+; IDE Options = PureBasic 6.30 (Windows - x64)
+; CursorPosition = 148
+; FirstLine = 141
 ; Folding = -------
 ; Optimizer
 ; CPU = 5

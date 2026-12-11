@@ -89,11 +89,13 @@
 ; SOFTWARE.
 ;} ============================================================================
 
+; XIncludeFile "..\PbFw_Module_VECTORd.pb"        ; VECd::      Double precicion Vector Library
+
 ;- ----------------------------------------------------------------------
 ;- Include Files
 ;  ----------------------------------------------------------------------
-XIncludeFile "PbFw_Module_PbFw.pb"         ; PbFw::     FrameWork control Module
-XIncludeFile "PbFw_Module_Debug.pb"        ; DBG::      Debug Module
+XIncludeFile "..\PbFw_Module_PbFw.pb"         ; PbFw::     FrameWork control Module
+XIncludeFile "..\PbFw_Module_Debug.pb"        ; DBG::      Debug Module
 
 ;- ----------------------------------------------------------------------
 ;- Declare Module
@@ -283,7 +285,7 @@ Module VECd
   
   PbFw::ListModule(#PB_Compiler_Module)   ; Lists the Module in the ModuleList (for statistics)
   
-  IncludeFile "PbFw_ASM_Macros.pbi"       ; Standard Assembler Macros
+  IncludeFile "..\PbFw_ASM_Macros.pbi"       ; Standard Assembler Macros
 
   ;- ----------------------------------------------------------------------
   ;- Module Private
@@ -1933,9 +1935,10 @@ CompilerIf #PB_Compiler_IsMainFile
 CompilerEndIf
 
 
-; IDE Options = PureBasic 6.21 (Windows - x64)
-; CursorPosition = 651
-; FirstLine = 645
+; IDE Options = PureBasic 6.50 (Windows - x64)
+; CursorPosition = 108
+; FirstLine = 96
 ; Folding = -------------
 ; Optimizer
+; EnableXP
 ; CPU = 5
