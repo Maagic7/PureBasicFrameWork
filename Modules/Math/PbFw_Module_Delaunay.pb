@@ -14,7 +14,7 @@
 ; ===========================================================================
 
 ;
-; AUTHOR   :  NichTheQuick
+; AUTHOR   :  NicTheQuick
 ; COAUTHOR :  Stefan Maag
 ; DATE     :  2014/12/01
 ; VERSION  :  0.51  Developer Version
@@ -1104,9 +1104,8 @@ CompilerIf #PB_Compiler_IsMainFile
   Repeat : Until WaitWindowEvent() = #PB_Event_CloseWindow
 
 CompilerEndIf
-; IDE Options = PureBasic 6.30 (Windows - x64)
-; CursorPosition = 39
-; FirstLine = 837
+; IDE Options = PureBasic 6.50 (Windows - x64)
+; CursorPosition = 16
 ; Folding = ------
 ; Optimizer
 ; EnableXP
