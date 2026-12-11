@@ -339,7 +339,7 @@ Module GEdit
   EndProcedure
   
   ; --- Private Helper: Snap coordinate values to the specified grid boundary ---
-  Procedure.i Private_SnapToGrid(Value.i, Grid.i)
+  Procedure.i _SnapToGrid(Value.i, Grid.i)
     If Grid <= 1 : ProcedureReturn Value : EndIf
     ProcedureReturn Round(Value / Grid, #PB_Round_Nearest) * Grid
   EndProcedure
@@ -410,8 +410,8 @@ Module GEdit
           
           If *GEdit\ActiveAnchor = 0
             ; --- Action Type: Drag whole element layout position ---
-            NewX = Private_SnapToGrid(mx - *GEdit\DragStartMouseX, *GEdit\GridSize)
-            NewY = Private_SnapToGrid(my - *GEdit\DragStartMouseY, *GEdit\GridSize)
+            NewX = _SnapToGrid(mx - *GEdit\DragStartMouseX, *GEdit\GridSize)
+            NewY = _SnapToGrid(my - *GEdit\DragStartMouseY, *GEdit\GridSize)
             
             *GEdit\Preview\X = NewX
             *GEdit\Preview\Y = NewY
@@ -429,31 +429,31 @@ Module GEdit
             
             Select *GEdit\ActiveAnchor
               Case #Anchor_TL ; Top Left
-                NewX = Private_SnapToGrid(*GEdit\OrigObjectX + DeltaX, *GEdit\GridSize)
-                NewW = Private_SnapToGrid(*GEdit\OrigObjectW - (NewX - *GEdit\OrigObjectX), *GEdit\GridSize)
-                NewY = Private_SnapToGrid(*GEdit\OrigObjectY + DeltaY, *GEdit\GridSize)
-                NewH = Private_SnapToGrid(*GEdit\OrigObjectH - (NewY - *GEdit\OrigObjectY), *GEdit\GridSize)
+                NewX = _SnapToGrid(*GEdit\OrigObjectX + DeltaX, *GEdit\GridSize)
+                NewW = _SnapToGrid(*GEdit\OrigObjectW - (NewX - *GEdit\OrigObjectX), *GEdit\GridSize)
+                NewY = _SnapToGrid(*GEdit\OrigObjectY + DeltaY, *GEdit\GridSize)
+                NewH = _SnapToGrid(*GEdit\OrigObjectH - (NewY - *GEdit\OrigObjectY), *GEdit\GridSize)
               Case #Anchor_TC ; Top Center
-                NewY = Private_SnapToGrid(*GEdit\OrigObjectY + DeltaY, *GEdit\GridSize)
-                NewH = Private_SnapToGrid(*GEdit\OrigObjectH - (NewY - *GEdit\OrigObjectY), *GEdit\GridSize)
+                NewY = _SnapToGrid(*GEdit\OrigObjectY + DeltaY, *GEdit\GridSize)
+                NewH = _SnapToGrid(*GEdit\OrigObjectH - (NewY - *GEdit\OrigObjectY), *GEdit\GridSize)
               Case #Anchor_TR ; Top Right
-                NewW = Private_SnapToGrid(*GEdit\OrigObjectW + DeltaX, *GEdit\GridSize)
-                NewY = Private_SnapToGrid(*GEdit\OrigObjectY + DeltaY, *GEdit\GridSize)
-                NewH = Private_SnapToGrid(*GEdit\OrigObjectH - (NewY - *GEdit\OrigObjectY), *GEdit\GridSize)
+                NewW = _SnapToGrid(*GEdit\OrigObjectW + DeltaX, *GEdit\GridSize)
+                NewY = _SnapToGrid(*GEdit\OrigObjectY + DeltaY, *GEdit\GridSize)
+                NewH = _SnapToGrid(*GEdit\OrigObjectH - (NewY - *GEdit\OrigObjectY), *GEdit\GridSize)
               Case #Anchor_RC ; Right Center
-                NewW = Private_SnapToGrid(*GEdit\OrigObjectW + DeltaX, *GEdit\GridSize)
+                NewW = _SnapToGrid(*GEdit\OrigObjectW + DeltaX, *GEdit\GridSize)
               Case #Anchor_BR ; Bottom Right
-                NewW = Private_SnapToGrid(*GEdit\OrigObjectW + DeltaX, *GEdit\GridSize)
-                NewH = Private_SnapToGrid(*GEdit\OrigObjectH + DeltaY, *GEdit\GridSize)
+                NewW = _SnapToGrid(*GEdit\OrigObjectW + DeltaX, *GEdit\GridSize)
+                NewH = _SnapToGrid(*GEdit\OrigObjectH + DeltaY, *GEdit\GridSize)
               Case #Anchor_BC ; Bottom Center
-                NewH = Private_SnapToGrid(*GEdit\OrigObjectH + DeltaY, *GEdit\GridSize)
+                NewH = _SnapToGrid(*GEdit\OrigObjectH + DeltaY, *GEdit\GridSize)
               Case #Anchor_BL ; Bottom Left
-                NewX = Private_SnapToGrid(*GEdit\OrigObjectX + DeltaX, *GEdit\GridSize)
-                NewW = Private_SnapToGrid(*GEdit\OrigObjectW - (NewX - *GEdit\OrigObjectX), *GEdit\GridSize)
-                NewH = Private_SnapToGrid(*GEdit\OrigObjectH + DeltaY, *GEdit\GridSize)
+                NewX = _SnapToGrid(*GEdit\OrigObjectX + DeltaX, *GEdit\GridSize)
+                NewW = _SnapToGrid(*GEdit\OrigObjectW - (NewX - *GEdit\OrigObjectX), *GEdit\GridSize)
+                NewH = _SnapToGrid(*GEdit\OrigObjectH + DeltaY, *GEdit\GridSize)
               Case #Anchor_LC ; Left Center
-                NewX = Private_SnapToGrid(*GEdit\OrigObjectX + DeltaX, *GEdit\GridSize)
-                NewW = Private_SnapToGrid(*GEdit\OrigObjectW - (NewX - *GEdit\OrigObjectX), *GEdit\GridSize)
+                NewX = _SnapToGrid(*GEdit\OrigObjectX + DeltaX, *GEdit\GridSize)
+                NewW = _SnapToGrid(*GEdit\OrigObjectW - (NewX - *GEdit\OrigObjectX), *GEdit\GridSize)
             EndSelect
             
             ; Enforce boundary layout protection rules
@@ -533,8 +533,8 @@ CompilerIf #False
 CompilerEndIf
 
 ; IDE Options = PureBasic 6.41 (Windows - x64)
-; CursorPosition = 223
-; FirstLine = 201
+; CursorPosition = 349
+; FirstLine = 339
 ; Folding = ---
 ; DPIAware
 ; CPU = 5
