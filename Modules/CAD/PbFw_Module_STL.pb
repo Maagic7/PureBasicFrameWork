@@ -66,7 +66,7 @@
 XIncludeFile "..\PbFw_Module_PbFw.pb"        ; PbFw::    FrameWork control Module
 XIncludeFile "..\PbFw_Module_Buffer.pb"      ; BUF::     Module for Buffer handling
 XIncludeFile "..\PbFw_Module_IsNumeric.pb"   ; STR::     Module for String Functions
-XIncludeFile "..\Grafics\PbFw_Module_VECTORf.pb"     ; VECf::    single precision Vector Module
+XIncludeFile "..\Math\PbFw_Module_VECTORf.pb"     ; VECf::    single precision Vector Module
     
 DeclareModule STL
   
@@ -552,14 +552,13 @@ CompilerIf #PB_Compiler_IsMainFile
 
   IncludeFile #PB_Compiler_Home + "examples/3d/Screen3DRequester.pb"
   
-    EnableExplicit
+  EnableExplicit
 
   Define.f KeyX, KeyY, MouseX, MouseY, Quit
   Define.i FileName.s
   Define.i NoOfTriangles, MeshNo 
   
   Define MySTL.TSolid
-    
   
   If InitEngine3D()
     
@@ -656,9 +655,9 @@ CompilerIf #PB_Compiler_IsMainFile
 
 CompilerEndIf
 
-; IDE Options = PureBasic 6.41 (Windows - x64)
-; CursorPosition = 73
-; FirstLine = 64
+; IDE Options = PureBasic 6.50 (Windows - x64)
+; CursorPosition = 552
+; FirstLine = 530
 ; Folding = ---
 ; Optimizer
 ; CPU = 5

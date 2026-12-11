@@ -31,7 +31,7 @@
 
 XIncludeFile "..\PbFw_Module_PbFw.pb" ; PbFw::    FrameWork control Module
 XIncludeFile "..\PbFw_Module_Debug.pb" ; DBG::     Debug Module
-XIncludeFile "..\Grafics\PbFw_Module_VECTORf.pb" ; VECf::    single precision Vector Module
+XIncludeFile "..\Math\PbFw_Module_VECTORf.pb" ; VECf::    single precision Vector Module
 
 DeclareModule CSGf
 
@@ -214,8 +214,9 @@ Module CSGf
 
 EndModule
 
-; IDE Options = PureBasic 6.41 (Windows - x64)
+; IDE Options = PureBasic 6.50 (Windows - x64)
 ; CursorPosition = 33
+; FirstLine = 29
 ; Folding = -
 ; Optimizer
 ; CPU = 5
