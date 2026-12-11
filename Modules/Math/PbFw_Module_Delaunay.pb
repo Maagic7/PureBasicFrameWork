@@ -12,7 +12,6 @@
 ;   S-Hull Radial Propagation Algorithm - Dr. David Sinclair (s-hull.org)
 ;   Edge-Flip Delaunay Conditioning - Computational Geometry Standards
 ; ===========================================================================
-
 ;
 ; AUTHOR   :  NicTheQuick
 ; COAUTHOR :  Stefan Maag
@@ -1105,9 +1104,9 @@ CompilerIf #PB_Compiler_IsMainFile
 
 CompilerEndIf
 ; IDE Options = PureBasic 6.50 (Windows - x64)
-; CursorPosition = 16
+; CursorPosition = 13
 ; Folding = ------
 ; Optimizer
 ; EnableXP
 ; CPU = 5
-; Compiler = PureBasic 6.30 (Windows - x64)
+; Compiler = PureBasic 6.50 (Windows - x64)
