@@ -31,7 +31,7 @@ DeclareModule VDE
   Declare.d GetBundlingFactor(CableCount.i)
   
   ; Voltage Drop & Cable Lengths
-  Declare.d CalcVoltageDrop(NominalVoltage.d, Current.d, LengthM.d, CrossSectionSqmm.d, IsThreePhase.b = #True, CosPhi.d = 1.0)
+  Declare.d CalcVoltageDrop(NominalVoltage.d, Current.d, LengthM.d, CrossSectionSqmm.d, IsThreePhase = #True, CosPhi.d = 1.0)
   Declare.d CalcMaxCableLength(NominalVoltage.d, MaxDropPercent.d, Current.d, CrossSectionSqmm.d, IsThreePhase.b = #True, CosPhi.d = 1.0)
   
   ; Circuit Breaker Tripping & Loop Impedance
@@ -286,8 +286,7 @@ CompilerEndIf
 
 
 ; IDE Options = PureBasic 6.41 (Windows - x64)
-; CursorPosition = 235
-; FirstLine = 158
+; CursorPosition = 32
 ; Folding = --
 ; DPIAware
 ; CPU = 5

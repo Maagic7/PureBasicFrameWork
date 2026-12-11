@@ -10,8 +10,8 @@ DeclareModule EDRV
   EnableExplicit 
 
   ; --- Public Function Declarations ---
-  #EDRV_Unit_Ms  = 0
-  #EDRV_Unit_Mmin = 1
+  #EDRV_Unit_Ms  = 0    ; Meter per second
+  #EDRV_Unit_Mmin = 1   ; Meter per minute
   
   ; Electrical & Inverter Base Functions
   Declare.d GetMotorElectricalPower(U.d, I.d, CosPhi.d = 1.0, Efficiency.d = 1.0)
@@ -192,13 +192,15 @@ Module EDRV
   ; ============================================================================
   Procedure.d GetRpmFromLinearVelocity(LinearVelocity.d, RollerDiameterM.d, SourceUnit.i = #EDRV_Unit_Ms)
     Protected Circumference.d = #PI * RollerDiameterM
+    Protected VelocityMs.d
+    
     If Circumference = 0.0 : ProcedureReturn 0.0 : EndIf
-    
-    Protected VelocityMs.d = LinearVelocity
-    
+        
     ; Convert input to m/s if it was supplied in m/min
     If SourceUnit = #EDRV_Unit_Mmin
-      VelocityMs = LinearVelocity / 60.0
+      VelocityMs = LinearVelocity * (1/ 60.0)
+    Else
+      VelocityMs = LinearVelocity
     EndIf
     
     ; n = (v * 60) / (pi * d)
@@ -269,7 +271,6 @@ Module EDRV
 EndModule
 
 ;- --- Verification Unit Test ---
-;- --- Verification Unit Test ---
 CompilerIf #PB_Compiler_IsMainFile
   OpenConsole("EDRV Module - Complete Drive Chain Test")
   
@@ -337,8 +338,8 @@ CompilerIf #PB_Compiler_IsMainFile
 CompilerEndIf
 
 ; IDE Options = PureBasic 6.41 (Windows - x64)
-; CursorPosition = 337
-; FirstLine = 264
+; CursorPosition = 199
+; FirstLine = 130
 ; Folding = ---
 ; DPIAware
 ; CPU = 5
