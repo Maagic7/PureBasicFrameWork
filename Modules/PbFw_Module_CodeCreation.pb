@@ -209,50 +209,50 @@ Module CC
   ; DESC: Add a 'End'-Command with automatic shifting
   ; RET : -
   ; ============================================================================
-    Protected sText.s
+    Protected txt$
     Protected ShiftMode.i = #CC_SHL_BEFORE
     
     Select EnumCmd
       Case #CC_CMD_Else             
-        sText = "Else"
+        txt$ = "Else"
         ; at 'Else' we have to shift left before and shift right after
         ShiftMode + #CC_SHR_AFTER
         
       Case #CC_CMD_EndEnumeration           
-         sText = "EndIf"
+        txt$ = "EndIf"
        
       Case #CC_CMD_EndIf            
-         sText = "EndEnumeration"
+        txt$ = "EndEnumeration"
          
-       Case #CC_CMD_EndMacro            
-         sText = "EndIf"
+      Case #CC_CMD_EndMacro            
+        txt$ = "EndIf"
       
       Case #CC_CMD_EndProcedure     
-        sText = "EndProcedure"
+        txt$ = "EndProcedure"
         
       Case #CC_CMD_EndSelect        
-        sText = "EndSelect"
+        txt$ = "EndSelect"
         
       Case #CC_CMD_EndStructure 
-        sText = "EndStructure"
+        txt$ = "EndStructure"
         
       Case #CC_CMD_EndStructureUnion
-        sText = "EndStructureUnion"
+        txt$ = "EndStructureUnion"
         
       Case #CC_CMD_EndWith          
-        sText = "EndWith"
+        txt$ = "EndWith"
         
       Case #CC_CMD_ForEver          
-        sText = "ForEver"
+        txt$ = "ForEver"
         
       Case #CC_CMD_Wend             
-        sText = "Wend"
+        txt$ = "Wend"
         
       Default
-        sText = "Error! CodeCreation ADE(): unknown 'EndCommand'"
+        txt$ = "Error! CodeCreation ADE(): unknown 'EndCommand'"
     EndSelect
     
-    ADD(sText, ShiftMode)
+    ADD(txt$, ShiftMode)
   EndProcedure
   
   Procedure.s COL(Text$, ColWidth=12, TextAlign=#CC_AlignCenter)
@@ -310,7 +310,7 @@ Module CC
  
     ; use the JoinList Function from String Module to produce a singel String 
     ; from all Code-Lines
-    SetClipboardText(PX::JoinList(lstCodeLine(), #CRLF$))
+    SetClipboardText(PX::JoinStringList(lstCodeLine(), #CRLF$))
     
     ; Protected txt.s  
     ; ForEach lstCodeLine()
@@ -322,8 +322,34 @@ Module CC
 EndModule
 
 CompilerIf #PB_Compiler_IsMainFile
-  Debug "----"
-  Debug CC::QuoteIt(blablabla)  
+  
+  ; UseModule CC
+  ; 
+  NewList lstFiles.s()
+  Define I, code$
+  
+  For I = 0 To 9
+    AddElement(lstFiles())
+    lstFiles() = "File_" + Str(I) + ".jpg"
+  Next
+  
+  ; CREATING the DataSection
+  I=0
+  CC::ClearCode()
+  CC::ADD("DataSection", CC::#CC_SHR_AFTER)
+  
+  ForEach lstFiles()
+    code$ = GetFilePart(lstFiles()) ; get only the Filename
+    code$ = Left(code$, FindString(code$, ".")-1)
+    code$ = code$ + ": : IncludeBinary " + Chr('"') + lstFiles() + Chr('"')
+    Debug code$
+    CC::ADD(code$)
+  Next
+  
+  CC::ADD("EndDataSection", CC::#CC_SHL_BEFORE)
+  
+  CC::CopyToClipBoard()
+ 
 CompilerEndIf
 
 ;- ----------------------------------------------------------------------
@@ -359,9 +385,9 @@ CompilerEndIf
 ;   EndProcedure
 
 
-; IDE Options = PureBasic 6.21 (Windows - x64)
-; CursorPosition = 267
-; FirstLine = 242
+; IDE Options = PureBasic 6.50 (Windows - x64)
+; CursorPosition = 328
+; FirstLine = 308
 ; Folding = ---
 ; Optimizer
 ; CPU = 5

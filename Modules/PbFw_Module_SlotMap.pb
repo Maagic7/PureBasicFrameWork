@@ -27,7 +27,7 @@
 ; ===========================================================================
 ;{ ChangeLog: 
 ;  2026/11/01 S.Maag fixed hotswap to keep layout compact in ConvertToSpars
-;  2026/10/25 S.Maag solved bugs! Added sort and filter functions
+;  2026/10/25 S.Maag fixed some bugs! Added sort and filter functions
 ;}
 ;{ TODO!
 ;  - Upgrade SortDenseByCallback for a CustomSort
@@ -251,7 +251,6 @@ DeclareModule SMAP
   Declare.i ConvertToDense(*SMAP.TSMap, Callback.Proto_OnItemMoved = 0)
   Declare.i ConvertToSparse(*SMAP.TSMap)
 
-  
   ; Special acceleration indicators for SIMD-Baking and OpenGL mirroring
   Declare.i GetRawDenseBuffer(*SMAP.TSMap)        ; (.i for 64-bit Address)
   Declare.l GetActiveCount(*SMAP.TSMap)
@@ -1425,8 +1424,9 @@ CompilerIf #PB_Compiler_IsMainFile
   Input()
 CompilerEndIf
 
-; IDE Options = PureBasic 6.41 (Windows - x64)
-; CursorPosition = 31
+; IDE Options = PureBasic 6.30 (Windows - x64)
+; CursorPosition = 252
+; FirstLine = 123
 ; Folding = 8-----
 ; DPIAware
 ; CPU = 5

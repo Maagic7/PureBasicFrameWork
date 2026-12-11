@@ -462,7 +462,7 @@ DeclareModule PX
   ; use it: LimitToMin(var, MinValue)
   ;         LimitToMin(var, a+b)            ; use with MinValue as Expression
   Macro LimitToMin(_var, _MinValue)
-    If _var < (_MinValue) : _var = _(MinValue) : EndIf
+    If _var < (_MinValue) : _var = (_MinValue) : EndIf
   EndMacro
   
   ; Limit var to MaxValue
@@ -1272,8 +1272,8 @@ DeclareModule PX
   Prototype SplitStringList(List Out.s(), String$, Separator$, DQuote=#False, clrList= #True)
   Global SplitStringList.SplitStringList
     
-  Declare.s JoinArray(Array ary.s(1), Separator$="", StartIndex=0, EndIndex=-1, *IOutLen.Integer=0)
-  Declare.s JoinList(List lst.s(), Separator$="", *IOutLen.Integer=0)  
+  Declare.s JoinStringArray(Array ary.s(1), Separator$="", StartIndex=0, EndIndex=-1, *IOutLen.Integer=0)
+  Declare.s JoinStringList(List lst.s(), Separator$="", *IOutLen.Integer=0)  
   
   Declare.i StringArrayToList(Array aryStr.s(1), List lstStr.s())
   Declare.i StringListToArray(List lstStr.s(), Array aryStr.s(1))
@@ -2701,7 +2701,7 @@ Module PX
   EndProcedure 
   SplitStringList = @_SplitStringList()   ; Bind ProcedureAddress to Prototype
   
-  Procedure.s JoinArray(Array ary.s(1), Separator$="", StartIndex=0, EndIndex=-1, *IOutLen.Integer=0)
+  Procedure.s JoinStringArray(Array ary.s(1), Separator$="", StartIndex=0, EndIndex=-1, *IOutLen.Integer=0)
   ; ============================================================================
   ; NAME: JoinArray
   ; DESC: Join all ArrayElements to a single String
@@ -2769,7 +2769,7 @@ Module PX
     ProcedureReturn ret$
   EndProcedure
   
-  Procedure.s JoinList(List lst.s(), Separator$="", *IOutLen.Integer=0)
+  Procedure.s JoinStringList(List lst.s(), Separator$="", *IOutLen.Integer=0)
   ; ============================================================================
   ; NAME: JoinList
   ; DESC: Join all ListElements to a single String
@@ -3145,10 +3145,10 @@ CompilerEndIf
 
 
 
-; IDE Options = PureBasic 6.41 (Windows - x64)
-; CursorPosition = 2439
-; FirstLine = 2359
-; Folding = ----------------------------
+; IDE Options = PureBasic 6.50 (Windows - x64)
+; CursorPosition = 2771
+; FirstLine = 2727
+; Folding = -----------------------------
 ; Markers = 1403,2951
 ; Optimizer
 ; CPU = 5

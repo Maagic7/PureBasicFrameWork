@@ -25,13 +25,122 @@
 ;}
 ; ============================================================================
 
+; ============================================================================
+;  AI TRANSLATION & MIGRATION GUIDE (VB6 / VBA -> PureBasic 6.x)
+; ============================================================================
+;
+; 1. MODULE USAGE:
+;    - Prefix implemented functions with 'VB::' (e.g., VB::MsgBox(), VB::DateAdd()).
+;    - Boolean constants: #vbTrue = -1, #vbFalse = 0 (PureBasic native: #True = 1, #False = 0).
+;    - Call 'UseModule VB' after XIncludeFile "VB.pbi" to use VB6 function names directly without the 'VB::' prefix.
+;
+; 2. NATIVE PUREBASIC EQUIVALENTS (Do NOT wrap, use native PureBasic directly):
+;    - Math:       Abs(), Sin(), Cos(), Tan(), Sqr(), Exp(), Log(), Int()
+;                  Note: VB6 Atn() -> PureBasic ATan() [Macro VB::Atn provided]
+;    - Strings:    Len(), Left(), Right(), Mid(), LCase(), UCase(), Trim(), LTrim(), RTrim()
+;                  Space(), Chr(), Asc(), Str(), ReplaceString() [for VB6 Replace()]
+;                  FindString() [for VB6 InStr()], ReverseString() [for VB6 StrReverse()]
+;    - Arrays:     Dim, ReDim, ArraySize() [replaces UBound(); PureBasic arrays are always 0-based]
+;    - Type Check: Defined(), TypeOf()
+;
+; 3. LANGUAGE CONSTRUCT MAPPINGS (Idiomatic PureBasic rewrites):
+;    - IIf(cond, a, b)     -> Use 'If cond : res = a : Else : res = b : EndIf'
+;                             Or typed macros: IIF(res, cond, a, b), IIFn(), IIFs()
+;    - Select Case x       -> Select x ... Case 1, 2 ... Case 3 To 5 ... Default ... EndSelect
+;    - For Each item In c  -> ForEach list() / ForEach map()
+;    - With obj ... End With -> With *struct ... EndWith (pointers/structures only in PB)
+;    - Exit Sub / Function -> ProcedureReturn [value]
+;    - Exit For / Do       -> Break
+;    - On Error Resume Next-> Use 'OnErrorCall()' or check return values directly (no SEH Resume)
+;    - Set obj = Nothing   -> obj = 0 (or FreeStructure / ClearStructure)
+;    - Line Continuation _ -> PureBasic allows line breaks automatically after operators (+, ,, |)
+;    - String Concat &     -> Use '+' in PureBasic (explicitly convert numbers with Str() / StrD())
+;
+; 4. DATA TYPE MAPPINGS:
+;    - Byte (1B) -> .a (ASCII/Unsigned Byte, 0..255) or .b (-128..127)
+;    - Integer (2B) -> .w (Word) | Long (4B) -> .l | LongLong / Date (8B) -> .q (Quad)
+;    - Single (4B) -> .f | Double (8B) -> .d | String -> .s (or $)
+;    - Variant -> Not supported in PureBasic; resolve to explicit static types (.q, .d, .s)
+;
+; 5. FORMS, CONTROLS & UI MAPPINGS (VB6 .frm -> PureBasic Window & Gadget Library):
+;    - Coordinates & Units: VB6 defaults to Twips (15 Twips = 1 Pixel at 96 DPI).
+;                         Convert all Top/Left/Width/Height via VB::TwipsToPixelsX/Y().
+;    - Colors:            Resolve VB6 system colors ($800000xx) via VB::TranslateColor().
+;    - Form -> Window:    OpenWindow(#PB_Any, x, y, w, h, Caption$, Flags)
+;    - Label              -> TextGadget(#PB_Any, x, y, w, h, Caption$)
+;    - TextBox            -> StringGadget(#PB_Any, x, y, w, h, Text$)
+;                            (Use EditorGadget() if MultiLine = True)
+;    - CommandButton      -> ButtonGadget(#PB_Any, x, y, w, h, Caption$)
+;    - CheckBox           -> CheckBoxGadget(#PB_Any, x, y, w, h, Caption$)
+;    - OptionButton       -> OptionGadget(#PB_Any, x, y, w, h, Caption$)
+;    - Frame              -> FrameGadget(#PB_Any, x, y, w, h, Caption$)
+;    - ListBox            -> ListViewGadget(#PB_Any, x, y, w, h)
+;    - ComboBox           -> ComboBoxGadget(#PB_Any, x, y, w, h)
+;    - PictureBox / Image -> ImageGadget(#PB_Any, x, y, w, h, ImageID)
+;    - Timer              -> AddWindowTimer(Window, TimerID, IntervalMs)
+;    - HScrollBar/VScroll -> ScrollBarGadget(#PB_Any, x, y, w, h, Min, Max, PageLength)
+;    - ProgressBar        -> ProgressBarGadget(#PB_Any, x, y, w, h, Min, Max)
+;    - TreeView / ListView-> TreeGadget() / ListIconGadget()
+;
+; 6. CONTROL PROPERTIES & EVENT LOOP MAPPINGS:
+;    - .Text / .Caption   -> GetGadgetText(g) / SetGadgetText(g, txt$)
+;    - .Value (Check/Opt) -> GetGadgetState(g) / SetGadgetState(g, state)
+;    - .Enabled           -> DisableGadget(g, Bool(Not Enabled)) ; Note inverted logic!
+;    - .Visible           -> HideGadget(g, Bool(Not Visible))    ; Note inverted logic!
+;    - .SetFocus          -> SetActiveGadget(g)
+;    - .AddItem / .Clear  -> AddGadgetItem(g, -1, txt$) / ClearGadgetItems(g)
+;    - .ListCount / Index -> CountGadgetItems(g) / GetGadgetState(g)
+;    - Event Handling     -> Replace VB6 event subs (e.g. Command1_Click) with a central
+;                            WaitWindowEvent() loop checking EventGadget() and EventType().
+;
+; 7. CLASSIC FILE I/O MAPPINGS (VB6 Open/Close/Get/Put -> PureBasic File Library):
+;    - Open f$ For Input As #n   -> ReadFile(n, f$)   ; Note: Use #PB_Any for dynamic IDs
+;    - Open f$ For Output As #n  -> CreateFile(n, f$) ; Overwrites existing file
+;    - Open f$ For Append As #n  -> OpenFile(n, f$) : FileSeek(n, Lof(n))
+;    - Open f$ For Binary As #n  -> OpenFile(n, f$)   ; Read/write binary via ReadByte/Long/Data
+;    - Close #n / Close          -> CloseFile(n) / CloseFile(#PB_All)
+;    - Get #n, [pos], var        -> If pos > 0 : VB::SetSeek(n, pos) : EndIf
+;                                   ReadData(n, @var, SizeOf(var)) ; Or ReadByte/Word/Long/Quad
+;    - Put #n, [pos], var        -> If pos > 0 : VB::SetSeek(n, pos) : EndIf
+;                                   WriteData(n, @var, SizeOf(var)) ; Or WriteByte/Word/Long/Quad
+;    - Line Input #n, s$         -> s$ = VB::LineInput(n)
+;    - Print #n, s$              -> VB::PrintLine(n, s$)
+;    - Seek #n, pos / Seek(n)    -> VB::SetSeek(n, pos) / pos = VB::Seek(n) [1-based in VB6!]
+;
+; 8. WINDOWS API CALLS (VB6 Declare Function -> PureBasic Native WinAPI):
+;    - Built-in APIs: PureBasic natively imports most Windows API functions with a trailing
+;                     underscore '_' (e.g., MessageBox_(), FindWindow_(), GetTickCount_()).
+;                     Do NOT write 'Declare Function' for standard Win32 APIs!
+;    - Constants & Structs: Win32 constants (#MB_OK, #WM_CLOSE, #MAX_PATH) and structures
+;                     (RECT, POINT, WIN32_FIND_DATA) are built-in with '#' prefix.
+;    - ByVal vs ByRef: VB6 'ByVal x As Long' -> pass value directly.
+;                      VB6 'ByRef x As Long' -> pass pointer '@x'.
+;                      VB6 'ByVal s As String' -> pass '@s$' (automatically Unicode in PB).
+;    - Unicode vs ANSI: PureBasic compiles in Unicode mode by default. Standard WinAPI wrappers
+;                     (like SetWindowText_()) automatically map to the 'W' (Wide/Unicode) version.
+;    - Custom DLLs:   Only use 'Import "custom.lib"' or 'OpenLibrary()' / 'CallFunction()' for
+;                     non-Windows / third-party DLLs not natively known by PureBasic.
+;
+; 9. DATE & TIME REPRESENTATION (Unix Timestamp vs. VB6 OLE Automation Date):
+;    - PureBasic Native: Uses 64-bit Unix timestamps (.q = seconds since 1970-01-01 00:00:00).
+;                        Direct 1:1 native functions (do NOT wrap):
+;                        Date() [= VB6 Now()], Year(), Month(), Day(), Hour(), Minute(), Second(),
+;                        FormatDate() [replaces VB6 Format(dt, ...)], ParseDate() [replaces CDate()].
+;                        Note: Native DayOfWeek() is 0-based (0=Sun..6=Sat); use VB::Weekday() for 1-based.
+;    - VB6 / COM Legacy: Uses Double (.d = days since 1899-12-30 00:00:00; fractional part = time).
+;    - Conversion Macros: If VB6 code relies on Double date math (e.g., dt + 1.5) or COM/Excel
+;                        interop, convert via VB::UnixToVbDate() and VB::VbDateToUnix()
+;                        (exact epoch offset = 25569 days / 2209161600 seconds).
+; ============================================================================
+
+; ============================================================================
 
 ; ----------------------------------------------------------------------
 ; Include Files
 ; ----------------------------------------------------------------------
 
 XIncludeFile "PbFw_Module_PbFw.pb"              ; PbFw::     FrameWork control Module
-XIncludeFile "PbFw_Module_Windows.pb"           ; Win::     
+; XIncludeFile "PbFw_Module_Windows.pb"           ; Win::     
 XIncludeFile "PbFw_Module_OperatingSystem.pb"   ; OS::    
 ; XIncludeFile ""
 
@@ -62,7 +171,7 @@ DeclareModule VB
   #vbCenter       =	2   ; Center
   
   ;- AsyncType
-  #vbAsyncTypePicture =	0 	  ; The Data is provided in a Picture object.
+  ;#vbAsyncTypePicture =	0 	  ; The Data is provided in a Picture object.
   #vbAsyncTypeFile    = 1 	  ; The Data is provided in a file that is created by Visual Basic.
   #vbAsyncTypeByteArray =	2 	; The Data is provided As a byte Array that contains the retrieved Data.  It is assumed that the control author will know how To handle the Data.
   
@@ -365,7 +474,7 @@ DeclareModule VB
   #RAMDisk    = 5   ; Drive is a block of Random Access Memory (RAM) on the local computer that behaves like a disk drive.
   
   ;- File Attribute Constants
-  #vbNormal   =	0 	  ; Normal file. No attributes are set.
+  ;#vbNormal   =	0 	  ; Normal file. No attributes are set.
   #vbReadOnly =	1 	  ; Read-only file. Attribute is Read/write.
   #vbHidden   =	2 	  ; Hidden file. Attribute is Read/write.
   #vbSystem   =	4 	  ; System file. Attribute is Read/write.
@@ -629,8 +738,6 @@ DeclareModule VB
   #wcRetainInstance =	2 	; The WebClass object is instantiated when the first HTTP request is received And Not destroyed Until either the ReleaseInstance method is called Or the session times out. 
   
   ; Tristate Constants
-  #vbTrue =	1 	; True
-  #vbFalse = 0 	; False
   #vbUseDefault =	2 	; Use Default setting
     
   ; Variant Type Constants
@@ -863,7 +970,7 @@ DeclareModule VB
   #vbFriday =	6 	    ; Friday
   #vbSaturday =	7 	  ; Saturday
   
-  #vbUseSystem =	0 	    ; Use NLS API setting.
+  ; #vbUseSystem =	0 	    ; Use NLS API setting.
   #VbUseSystemDayOfWeek =	0 	; Use the day of the week specified in your system settings For the first day of the week.
   #VbFirstJan1 =	1 	    ; Start With week in which January 1 occurs (Default).
   #vbFirstFourDays =	2 	; Start With the first week that has at least four days in the new year.
@@ -905,55 +1012,1132 @@ DeclareModule VB
     Bool(Value)  
   EndMacro
   
+    ;- Date Conversion Macros (PureBasic Unix Timestamp <-> VB6/OLE Automation Double Date)
+  ; Offset between 1899-12-30 (VB6 epoch) and 1970-01-01 (Unix epoch) = 25569 days (2209161600 seconds)
+  Macro UnixToVbDate(UnixTimestamp)
+    ((UnixTimestamp / 86400.0) + 25569.0)
+  EndMacro
+
+  Macro VbDateToUnix(VbDoubleDate)
+    Round((VbDoubleDate - 25569.0) * 86400.0, #PB_Round_Nearest)
+  EndMacro
+
+  Declare.i MsgBox(Prompt$, Buttons.i = #vbOKOnly, Title$ = "", HelpFile$ = "", Context.i = 0)
+  Declare.s StrConv(String$, Conversion.i, LocaleID.i = 0)
+  
+    ;- Date and Time Functions
+  Declare.q Now()
+  ; Declare.q Date()
+  Declare.q Time()
+  Declare.f Timer()
+  Declare.q DateSerial(Year.i, Month.i, Day.i)
+  Declare.q TimeSerial(Hour.i, Minute.i, Second.i)
+  Declare.q DateAdd(Interval$, Number.q, Date.q)
+  Declare.q DateDiff(Interval$, Date1.q, Date2.q, FirstDayOfWeek.i = #vbSunday, FirstWeekOfYear.i = #vbFirstJan1)
+  Declare.i DatePart(Interval$, Date.q, FirstDayOfWeek.i = #vbSunday, FirstWeekOfYear.i = #vbFirstJan1)
+  
+  Declare.i Weekday(Date.q, FirstDayOfWeek.i = #vbSunday)
+  Declare.s WeekdayName(Weekday.i, Abbreviate.i = #vbFalse, FirstDayOfWeek.i = #vbSunday)
+  Declare.s MonthName(Month.i, Abbreviate.i = #vbFalse)
+
+  ;- Type Conversion and Validation Functions
+  Declare.a CByte(Expression$)
+  Declare.w CInt(Expression$)
+  Declare.l CLng(Expression$)
+  Declare.q CLngLng(Expression$)
+  Declare.f CSng(Expression$)
+  Declare.d CDbl(Expression$)
+  Declare.s CStr(Expression.d, Decimals.i = -1)
+  ; Declare.d Val(String$)
+  Declare.i IsNumeric(Expression$)
+  Declare.i IsDate(Expression$)
+  ; Declare.s Hex(Number.q)
+  Declare.s Oct(Number.q)
+  Declare.d vbRound(Number.d, NumDecimalPlaces.i = 0)
+  
+  ;- File and Directory Functions
+  Declare.s Dir(PathName$ = "", Attributes.i = #vbNormal)
+  Declare.i FileCopy(Source$, Destination$)
+  Declare.i Kill(PathName$)
+  Declare.i MkDir(Path$)
+  Declare.i RmDir(Path$)
+  Declare.i ChDir(Path$)
+  Declare.s CurDir(Drive$ = "")
+  Declare.q FileLen(PathName$)
+  Declare.q FileDateTime(PathName$)
+  Declare.i GetAttr(PathName$)
+  Declare.i SetAttr(PathName$, Attributes.i)
+  Declare.i FreeFile(RangeNumber.i = 0)
+  
+    ;- System and Process Functions
+  Declare.s Environ(Expression$)
+  Declare.i Shell(PathName$, WindowStyle.i = #vbNormal)
+  Declare.i AppActivate(Title$, Wait.i = #vbFalse)
+  Declare DoEvents()
+  Declare Beep()
+  Declare.s Command()
+  
+  ;- Registry Functions (VB6 'VB and VBA Program Settings' Hive)
+  Declare.i SaveSetting(AppName$, Section$, Key$, Setting$)
+  Declare.s GetSetting(AppName$, Section$, Key$, Default$ = "")
+  Declare.i DeleteSetting(AppName$, Section$ = "", Key$ = "")
+  Declare.i GetAllSettings(AppName$, Section$, Map Settings.s())
+  
+    ;- Financial Functions
+  Declare.d FV(Rate.d, NPer.d, Pmt.d, PV.d = 0.0, Due.i = 0)
+  Declare.d PV(Rate.d, NPer.d, Pmt.d, FV.d = 0.0, Due.i = 0)
+  Declare.d Pmt(Rate.d, NPer.d, PV.d, FV.d = 0.0, Due.i = 0)
+  Declare.d IPmt(Rate.d, Per.d, NPer.d, PV.d, FV.d = 0.0, Due.i = 0)
+  Declare.d PPmt(Rate.d, Per.d, NPer.d, PV.d, FV.d = 0.0, Due.i = 0)
+  Declare.d NPer(Rate.d, Pmt.d, PV.d, FV.d = 0.0, Due.i = 0)
+  Declare.d SLN(Cost.d, Salvage.d, Life.d)
+  Declare.d DDB(Cost.d, Salvage.d, Life.d, Period.d, Factor.d = 2.0)
+  Declare.d SYD(Cost.d, Salvage.d, Life.d, Period.d)
+  
+  ;- Color and Graphics Helper Functions
+  ; Note: Native PureBasic RGB(r,g,b) uses the exact same 0x00BBGGRR layout as VB6 RGB(r,g,b).
+  ; However, VB6 system colors ($80000000 + index) must be resolved via TranslateColor().
+  Declare.l QBColor(Color.i)
+  Declare.l TranslateColor(VbColor.l)
+  Declare.i TwipsToPixelsX(Twips.f)
+  Declare.i TwipsToPixelsY(Twips.f)
+  Declare.f PixelsToTwipsX(Pixels.i)
+  Declare.f PixelsToTwipsY(Pixels.i)
+  
+  ;- Clipboard Functions (Replaces VB6 Clipboard Object)
+  Declare ClipboardClear()
+  Declare ClipboardSetText(Data$, Format.i = #vbCFText)
+  Declare.s ClipboardGetText(Format.i = #vbCFText)
+  Declare ClipboardSetData(ImageID.i, Format.i = #vbCFBitmap)
+  Declare.i ClipboardGetData(Format.i = #vbCFBitmap)
+  Declare.i ClipboardGetFormat(Format.i)
+  
+   ;- Classic File I/O Helper Functions (VB6 FileNumber -> PureBasic File ID)
+  Declare.i vbEof(FileNumber.i)
+  Declare.q vbLof(FileNumber.i)
+  Declare.q vbLoc(FileNumber.i)
+  Declare.q Seek(FileNumber.i)
+  Declare SetSeek(FileNumber.i, Position.q)
+  Declare.s LineInput(FileNumber.i)
+  Declare PrintLine(FileNumber.i, Text$ = "")
+  Declare.s InputString(NumberOfChars.i, FileNumber.i)
+  Declare Reset()
+
 EndDeclareModule
 
 
 Module VB
+  EnableExplicit
   
-  ; MsgBox(Promt, [Buttons As VbMsgBoxStyle = vbOKonly], [Title], [HelpFile], [Context]) As VBMsgBoxResult
-  Procedure MsgBox(Promt$, Buttons=#vbOKOnly, Title$="", HelpFile$="", Context$="")
-;   #vbOKOnly =	0 	          ; OK button only (Default)
-;   #vbOKCancel =	1 	        ; OK And Cancel buttons
-;   #vbAbortRetryIgnore =	2 	; Abort, Retry, And Ignore buttons
-;   #vbYesNoCancel =	3 	    ; Yes, No, And Cancel buttons
-;   #vbYesNo =	4 	          ; Yes And No buttons
-;   #vbRetryCancel =	5 	    ; Retry And Cancel buttons
-;   #vbCritical =	16 	        ; Critical message
-;   #vbQuestion =	32 	        ; Warning query
-;   #vbExclamation =	48 	    ; Warning message
-;   #vbInformation =	64 	    ; Information message
-;   #vbDefaultButton1 =	0 	  ; First button is Default (Default)
-;   #vbDefaultButton2 =	256 	; Second button is Default
-;   #vbDefaultButton3 =	512 	; Third button is Default
-;   #vbDefaultButton4 	=768 	; Fourth button is Default
-;   #vbApplicationModal =	0 	; Application modal message Box (Default)
-;   #vbSystemModal =	4096 	  ; System modal message box
-;   #vbMsgBoxHelpButton =	16384 	    ; Adds Help button To the message box
-;   #vbMsgBoxSetForeground =	65536 	; Specifies the message box window As the foreground window
-;   #vbMsgBoxRight =	524288 	        ; Text is right aligned
-;   #vbMsgBoxRtlReading =	1048576 	  ; Specifies text should appear As right-To-left reading on Hebrew And Arabic systems
-    Protected Flags 
-   
-    MessageRequester(Title$, Promt$, Flags)
-    ; maybe use WinApi MessageBox_(hwnd, lpText, lpCaption, uType)
-  EndProcedure
-  
-  Procedure.s StrCon(String$, Mode)
-    Select mode
-        Case #vbUpperCase
-        Case #vbLowerCase
-        Case #vbProperCase
-        Case #vbWide
-        Case #vbNarrow
-        Case #vbKatakana
-        Case #vbHiragana
-        Case #vbUnicode
-        Case #vbFromUnicode
-    EndSelect
+  ; Windows API LCMapString flags (from winnls.h, not built-in in PureBasic)
+  CompilerIf Not Defined(LCMAP_HIRAGANA, #PB_Constant)  : #LCMAP_HIRAGANA  = $00100000 : CompilerEndIf
+  CompilerIf Not Defined(LCMAP_KATAKANA, #PB_Constant)  : #LCMAP_KATAKANA  = $00200000 : CompilerEndIf
+  CompilerIf Not Defined(LCMAP_HALFWIDTH, #PB_Constant) : #LCMAP_HALFWIDTH = $00400000 : CompilerEndIf
+  CompilerIf Not Defined(LCMAP_FULLWIDTH, #PB_Constant) : #LCMAP_FULLWIDTH = $00800000 : CompilerEndIf
+
+  ; MsgBox(Prompt, [Buttons As VbMsgBoxStyle = vbOKOnly], [Title], [HelpFile], [Context]) As VbMsgBoxResult
+  Procedure.i MsgBox(Prompt$, Buttons.i = #vbOKOnly, Title$ = "", HelpFile$ = "", Context.i = 0)
+    Protected hWnd.i = GetActiveWindow_()
+    Protected AppTitle$
     
+    ; If no title is specified, VB6 defaults to the executable's base filename
+    If Title$ = ""
+      AppTitle$ = GetFilePart(ProgramFilename(), #PB_FileSystem_NoExtension)
+    Else
+      AppTitle$ = Title$
+    EndIf
+    
+    ; VB6 constants for buttons, icons, default button, and modality match WinAPI MessageBox flags 1:1
+    ProcedureReturn MessageBox_(hWnd, @Prompt$, @AppTitle$, Buttons)
+  EndProcedure
+
+  ; StrConv(String, Conversion, [LocaleID]) As String
+  Procedure.s StrConv(String$, Conversion.i, LocaleID.i = 0)
+    Protected Result$ = String$
+    Protected MapFlags.l = 0
+    Protected RequiredLen.i, *Buffer
+    Protected i.i, Length.i, Char$, IsWordStart.i
+    
+    If String$ = ""
+      ProcedureReturn ""
+    EndIf
+    
+    ; 1. Standard case conversions (can be combined with other flags in VB6)
+    If (Conversion & #vbProperCase) = #vbProperCase
+      ; ProperCase: Capitalizes the first letter of every word, converts the rest to lowercase
+      Result$ = LCase(Result$)
+      Length = Len(Result$)
+      IsWordStart = #True
+      For i = 1 To Length
+        Char$ = Mid(Result$, i, 1)
+        Select Char$
+          Case " ", #TAB$, #CR$, #LF$, "-", "/"
+            IsWordStart = #True
+          Default
+            If IsWordStart
+              Result$ = Left(Result$, i - 1) + UCase(Char$) + Mid(Result$, i + 1)
+              IsWordStart = #False
+            EndIf
+        EndSelect
+      Next
+    ElseIf (Conversion & #vbUpperCase) = #vbUpperCase
+      Result$ = UCase(Result$)
+    ElseIf (Conversion & #vbLowerCase) = #vbLowerCase
+      Result$ = LCase(Result$)
+    EndIf
+    
+    ; 2. East Asian character mapping via Windows API (LCMapString_)
+    If (Conversion & #vbWide)     : MapFlags | #LCMAP_FULLWIDTH : EndIf 
+    If (Conversion & #vbNarrow)   : MapFlags | #LCMAP_HALFWIDTH : EndIf
+    If (Conversion & #vbKatakana) : MapFlags | #LCMAP_KATAKANA  : EndIf
+    If (Conversion & #vbHiragana) : MapFlags | #LCMAP_HIRAGANA  : EndIf
+    
+    If MapFlags <> 0
+      If LocaleID = 0
+        LocaleID = GetUserDefaultLCID_()
+      EndIf
+      RequiredLen = LCMapString_(LocaleID, MapFlags, @Result$, -1, 0, 0)
+      If RequiredLen > 0
+        *Buffer = AllocateMemory(RequiredLen * SizeOf(Character))
+        If *Buffer
+          LCMapString_(LocaleID, MapFlags, @Result$, -1, *Buffer, RequiredLen)
+          Result$ = PeekS(*Buffer)
+          FreeMemory(*Buffer)
+        EndIf
+      EndIf
+    EndIf
+    
+    ; 3. ANSI / Unicode conversion (Note: PureBasic uses Unicode/UTF-16 internally for all strings)
+    If (Conversion & #vbFromUnicode) = #vbFromUnicode
+      ; Converts a Unicode string into an ANSI byte buffer and reads it back into a string container
+      *Buffer = AllocateMemory(StringByteLength(Result$, #PB_Ascii) + 1)
+      If *Buffer
+        PokeS(*Buffer, Result$, -1, #PB_Ascii)
+        Result$ = PeekS(*Buffer, -1, #PB_Unicode)
+        FreeMemory(*Buffer)
+      EndIf
+    ElseIf (Conversion & #vbUnicode) = #vbUnicode
+      ; Converts an ANSI-packed string buffer back into a standard Unicode string
+      *Buffer = AllocateMemory(StringByteLength(Result$, #PB_Unicode) + 2)
+      If *Buffer
+        PokeS(*Buffer, Result$, -1, #PB_Unicode)
+        Result$ = PeekS(*Buffer, -1, #PB_Ascii)
+        FreeMemory(*Buffer)
+      EndIf
+    EndIf
+    
+    ProcedureReturn Result$
   EndProcedure
   
+    ;- ======================================================================
+  ;-   D A T E   A N D   T I M E   F U N C T I O N S
+  ;- ======================================================================
+
+  ; Returns current system date and time (PureBasic Unix timestamp)
+  Procedure.q Now()
+    ProcedureReturn Date()
+  EndProcedure
+
+  ; Returns current system time (date part normalized to 1970-01-01)
+  Procedure.q Time()
+    Protected Current.q = Date()
+    ProcedureReturn Date(1970, 1, 1, Hour(Current), Minute(Current), Second(Current))
+  EndProcedure
+
+  ; Returns the number of seconds elapsed since midnight
+  Procedure.f Timer()
+    Protected Current.q = Date()
+    Protected Seconds.i = Hour(Current) * 3600 + Minute(Current) * 60 + Second(Current)
+    Protected result = Seconds + (ElapsedMilliseconds() % 1000) / 1000.0
+    ProcedureReturn result
+  EndProcedure
+
+  ; Returns a date value for a specified year, month, and day (supports overflow/underflow like VB6)
+  Procedure.q DateSerial(Year.i, Month.i, Day.i)
+    Protected BaseDate.q
+    ; Handle 2-digit years like VB6 (0-29 -> 2000-2029, 30-99 -> 1930-1999)
+    If Year >= 0 And Year <= 29
+      Year + 2000
+    ElseIf Year >= 30 And Year <= 99
+      Year + 1900
+    EndIf
+    BaseDate = Date(Year, 1, 1, 0, 0, 0)
+    BaseDate = AddDate(BaseDate, #PB_Date_Month, Month - 1)
+    BaseDate = AddDate(BaseDate, #PB_Date_Day, Day - 1)
+    ProcedureReturn BaseDate
+  EndProcedure
+
+  ; Returns a time value for a specific hour, minute, and second (supports overflow/underflow)
+  Procedure.q TimeSerial(Hour.i, Minute.i, Second.i)
+    Protected BaseTime.q = Date(1970, 1, 1, 0, 0, 0)
+    BaseTime = AddDate(BaseTime, #PB_Date_Hour, Hour)
+    BaseTime = AddDate(BaseTime, #PB_Date_Minute, Minute)
+    BaseTime = AddDate(BaseTime, #PB_Date_Second, Second)
+    ProcedureReturn BaseTime
+  EndProcedure
+
+  ; Helper procedure to calculate total days in a given month
+  Procedure.i DaysInMonth(Year.i, Month.i)
+    Select Month
+      Case 1, 3, 5, 7, 8, 10, 12 : ProcedureReturn 31
+      Case 4, 6, 9, 11           : ProcedureReturn 30
+      Case 2
+        If (Year % 4 = 0 And Year % 100 <> 0) Or (Year % 400 = 0)
+          ProcedureReturn 29
+        Else
+          ProcedureReturn 28
+        EndIf
+    EndSelect
+    ProcedureReturn 30
+  EndProcedure
+
+  ; Returns a date to which a specified time interval has been added
+  Procedure.q DateAdd(Interval$, Number.q, Date.q)
+    Protected Y.i, M.i, D.i, MaxD.i
+    Select LCase(Trim(Interval$))
+      Case "yyyy"
+        ProcedureReturn AddDate(Date, #PB_Date_Year, Number)
+      Case "q"
+        ProcedureReturn AddDate(Date, #PB_Date_Month, Number * 3)
+      Case "m"
+        ProcedureReturn AddDate(Date, #PB_Date_Month, Number)
+      Case "y", "d", "w"
+        ProcedureReturn AddDate(Date, #PB_Date_Day, Number)
+      Case "ww"
+        ProcedureReturn AddDate(Date, #PB_Date_Week, Number)
+      Case "h"
+        ProcedureReturn AddDate(Date, #PB_Date_Hour, Number)
+      Case "n"
+        ProcedureReturn AddDate(Date, #PB_Date_Minute, Number)
+      Case "s"
+        ProcedureReturn AddDate(Date, #PB_Date_Second, Number)
+    EndSelect
+    ProcedureReturn Date
+  EndProcedure
+
+  ; Returns the day of the week (1 = Sunday .. 7 = Saturday by default)
+  Procedure.i Weekday(Date.q, FirstDayOfWeek.i = #vbSunday)
+    Protected PbDow.i = DayOfWeek(Date) ; PureBasic: 0 = Sunday .. 6 = Saturday
+    Protected VbDow.i = PbDow + 1       ; Convert to VB6: 1 = Sunday .. 7 = Saturday
+    If FirstDayOfWeek = #vbUseSystemDayOfWeek
+      FirstDayOfWeek = #vbMonday ; Default fallback for European locales; adjust via GetLocaleInfo_ if needed
+    EndIf
+    ProcedureReturn ((VbDow - FirstDayOfWeek + 7) % 7) + 1
+  EndProcedure
+
+  ; Returns the specified part of a given date
+  Procedure.i DatePart(Interval$, Date.q, FirstDayOfWeek.i = #vbSunday, FirstWeekOfYear.i = #vbFirstJan1)
+    Select LCase(Trim(Interval$))
+      Case "yyyy" : ProcedureReturn Year(Date)
+      Case "q"    : ProcedureReturn (Month(Date) - 1) / 3 + 1
+      Case "m"    : ProcedureReturn Month(Date)
+      Case "y"    : ProcedureReturn DayOfYear(Date)
+      Case "d"    : ProcedureReturn Day(Date)
+      Case "w"    : ProcedureReturn Weekday(Date, FirstDayOfWeek)
+      Case "ww"   : ProcedureReturn (DayOfYear(Date) - 1) / 7 + 1
+      Case "h"    : ProcedureReturn Hour(Date)
+      Case "n"    : ProcedureReturn Minute(Date)
+      Case "s"    : ProcedureReturn Second(Date)
+    EndSelect
+    ProcedureReturn 0
+  EndProcedure
+
+  ; Returns the number of intervals between two dates
+  Procedure.q DateDiff(Interval$, Date1.q, Date2.q, FirstDayOfWeek.i = #vbSunday, FirstWeekOfYear.i = #vbFirstJan1)
+    Protected DiffSec.q = Date2 - Date1
+    Protected Y1.i, Y2.i, M1.i, M2.i
+    Select LCase(Trim(Interval$))
+      Case "yyyy"
+        ProcedureReturn Year(Date2) - Year(Date1)
+      Case "q"
+        Y1 = Year(Date1) : M1 = (Month(Date1) - 1) / 3 + 1
+        Y2 = Year(Date2) : M2 = (Month(Date2) - 1) / 3 + 1
+        ProcedureReturn (Y2 - Y1) * 4 + (M2 - M1)
+      Case "m"
+        ProcedureReturn (Year(Date2) - Year(Date1)) * 12 + (Month(Date2) - Month(Date1))
+      Case "y", "d"
+        ProcedureReturn DiffSec / 86400
+      Case "w"
+        ProcedureReturn DiffSec / 604800
+      Case "ww"
+        ; Counts calendar week boundaries crossed
+        ProcedureReturn (DiffSec / 86400) / 7
+      Case "h"
+        ProcedureReturn DiffSec / 3600
+      Case "n"
+        ProcedureReturn DiffSec / 60
+      Case "s"
+        ProcedureReturn DiffSec
+    EndSelect
+    ProcedureReturn 0
+  EndProcedure
+  
+  ; Returns the name of the specified day of the week
+  Procedure.s WeekdayName(Weekday.i, Abbreviate.i = #vbFalse, FirstDayOfWeek.i = #vbSunday)
+    Protected ActualDay.i
+    Protected Name$
+    If FirstDayOfWeek = #vbUseSystemDayOfWeek : FirstDayOfWeek = #vbMonday : EndIf
+    ActualDay = ((Weekday - 1 + FirstDayOfWeek - 1) % 7) + 1
+    Select ActualDay
+      Case 1 : Name$ = "Sunday"
+      Case 2 : Name$ = "Monday"
+      Case 3 : Name$ = "Tuesday"
+      Case 4 : Name$ = "Wednesday"
+      Case 5 : Name$ = "Thursday"
+      Case 6 : Name$ = "Friday"
+      Case 7 : Name$ = "Saturday"
+    EndSelect
+    If Abbreviate
+      ProcedureReturn Left(Name$, 3)
+    EndIf
+    ProcedureReturn Name$
+  EndProcedure
+
+  ; Returns the name of the specified month
+  Procedure.s MonthName(Month.i, Abbreviate.i = #vbFalse)
+    Protected Name$
+    Select Month
+      Case 1  : Name$ = "January"
+      Case 2  : Name$ = "February"
+      Case 3  : Name$ = "March"
+      Case 4  : Name$ = "April"
+      Case 5  : Name$ = "May"
+      Case 6  : Name$ = "June"
+      Case 7  : Name$ = "July"
+      Case 8  : Name$ = "August"
+      Case 9  : Name$ = "September"
+      Case 10 : Name$ = "October"
+      Case 11 : Name$ = "November"
+      Case 12 : Name$ = "December"
+    EndSelect
+    If Abbreviate
+      ProcedureReturn Left(Name$, 3)
+    EndIf
+    ProcedureReturn Name$
+  EndProcedure
+
+  ;- ======================================================================
+  ;-   T Y P E   C O N V E R S I O N   A N D   V A L I D A T I O N
+  ;- ======================================================================
+
+  ; Banker's rounding (round half to even) as used by VB6 Round, CInt, and CLng
+  Procedure.d vbRound(Number.d, NumDecimalPlaces.i = 0)
+    Protected Factor.d = Pow(10.0, NumDecimalPlaces)
+    Protected Scaled.d = Number * Factor
+    Protected IntPart.q = Int(Scaled)
+    Protected FracPart.d = Abs(Scaled - IntPart)
+    
+    If Abs(FracPart - 0.5) < 0.0000000001
+      ; Exactly halfway: round to nearest even integer
+      If IntPart % 2 <> 0
+        If Scaled > 0 : IntPart + 1 : Else : IntPart - 1 : EndIf
+      EndIf
+      ProcedureReturn IntPart / Factor
+    EndIf
+    
+    ProcedureReturn Round(Scaled, #PB_Round_Nearest) / Factor
+  EndProcedure
+
+  ; Extracts numeric value from a string (strips whitespace, supports &H hex and &O octal prefixes)
+  Procedure.d vbVal(String$)
+    Protected Clean$ = ReplaceString(String$, " ", "")
+    Clean$ = ReplaceString(Clean$, #TAB$, "")
+    If Left(UCase(Clean$), 2) = "&H"
+      ProcedureReturn Val("$" + Mid(Clean$, 3))
+    ElseIf Left(UCase(Clean$), 2) = "&O"
+      ProcedureReturn Val("%" + Mid(Clean$, 3))
+    EndIf
+    ; Normalize decimal comma to dot if needed
+    Clean$ = ReplaceString(Clean$, ",", ".")
+    ProcedureReturn ValD(Clean$)
+  EndProcedure
+
+  Procedure.a CByte(Expression$)
+    Protected result.a = (Val(Expression$)) & $FF
+    ProcedureReturn result
+  EndProcedure
+
+  Procedure.w CInt(Expression$)
+    ProcedureReturn Round(Val(Expression$), 0)
+  EndProcedure
+
+  Procedure.l CLng(Expression$)
+    ProcedureReturn Round(Val(Expression$), 0)
+  EndProcedure
+
+  Procedure.q CLngLng(Expression$)
+    ProcedureReturn Round(Val(Expression$), 0)
+  EndProcedure
+
+  Procedure.f CSng(Expression$)
+    ProcedureReturn ValF(ReplaceString(Trim(Expression$), ",", "."))
+  EndProcedure
+
+  Procedure.d CDbl(Expression$)
+    ProcedureReturn Val(Expression$)
+  EndProcedure
+
+   Procedure.s CStr(Expression.d, Decimals.i = -1)
+    If Decimals >= 0
+      ProcedureReturn StrD(Expression, Decimals)
+    EndIf
+    ; Trim trailing zeros for clean VB6-style float-to-string conversion
+    Protected Res$ = StrD(Expression, 10)
+    If FindString(Res$, ".")
+      Res$ = RTrim(Res$, "0")
+      Res$ = RTrim(Res$, ".")
+    EndIf
+    ProcedureReturn Res$
+  EndProcedure
+
+  ; Checks whether an expression can be evaluated as a number
+  Procedure.i IsNumeric(Expression$)
+    Protected S$ = Trim(Expression$)
+    Protected i.i, Length.i, Char.c, HasDot.i = #False, HasExp.i = #False
+    If S$ = "" : ProcedureReturn #vbFalse : EndIf
+    
+    ; Check VB6 Hex/Octal prefixes
+    If Left(UCase(S$), 2) = "&H" Or Left(UCase(S$), 2) = "&O"
+      ProcedureReturn #vbTrue
+    EndIf
+    
+    Length = Len(S$)
+    For i = 1 To Length
+      Char = Asc(Mid(S$, i, 1))
+      Select Char
+        Case '0' To '9'
+          ; Valid digit
+        Case '+', '-'
+          If i > 1 And Asc(UCase(Mid(S$, i - 1, 1))) <> 'E'
+            ProcedureReturn #vbFalse
+          EndIf
+        Case '.', ','
+          If HasDot Or HasExp : ProcedureReturn #vbFalse : EndIf
+          HasDot = #True
+        Case 'E', 'e'
+          If HasExp Or i = 1 Or i = Length : ProcedureReturn #vbFalse : EndIf
+          HasExp = #True
+        Default
+          ProcedureReturn #vbFalse
+      EndSelect
+    Next
+    ProcedureReturn #vbTrue
+  EndProcedure
+
+  ; Checks whether a string represents a valid date (YYYY-MM-DD, DD.MM.YYYY, or MM/DD/YYYY)
+  Procedure.i IsDate(Expression$)
+    Protected S$ = Trim(Expression$)
+    If ParseDate("%yyyy-%mm-%dd", S$) <> -1 Or ParseDate("%dd.%mm.%yyyy", S$) <> -1 Or ParseDate("%mm/%dd/%yyyy", S$) <> -1
+      ProcedureReturn #vbTrue
+    EndIf
+    ProcedureReturn #vbFalse
+  EndProcedure
+
+  Procedure.s Oct(Number.q)
+    If Number = 0 : ProcedureReturn "0" : EndIf
+    Protected Res$ = "", N.q = Number
+    While N > 0
+      Res$ = Str(N & 7) + Res$
+      N >> 3
+    Wend
+    ProcedureReturn Res$
+  EndProcedure
+  
+  ;- ======================================================================
+  ;-   F I L E   A N D   D I R E C T O R Y   F U N C T I O N S
+  ;- ======================================================================
+
+  Global g_DirSearchHandle.i = #INVALID_HANDLE_VALUE
+  Global g_DirAttributes.i = #vbNormal
+
+  ; Returns the name of a file or directory matching a pattern and attributes
+  Procedure.s Dir(PathName$ = "", Attributes.i = #vbNormal)
+    Protected FindData.WIN32_FIND_DATA
+    Protected Found.i, ItemAttr.i, ItemName$
+    
+    ; Start a new search if PathName$ is provided
+    If PathName$ <> ""
+      If g_DirSearchHandle <> #INVALID_HANDLE_VALUE
+        FindClose_(g_DirSearchHandle)
+        g_DirSearchHandle = #INVALID_HANDLE_VALUE
+      EndIf
+      g_DirAttributes = Attributes
+      g_DirSearchHandle = FindFirstFile_(@PathName$, @FindData)
+      If g_DirSearchHandle = #INVALID_HANDLE_VALUE
+        ProcedureReturn ""
+      EndIf
+      Found = #True
+    Else
+      ; Continue previous search
+      If g_DirSearchHandle = #INVALID_HANDLE_VALUE
+        ProcedureReturn ""
+      EndIf
+      Found = FindNextFile_(g_DirSearchHandle, @FindData)
+    EndIf
+    
+    ; Filter results to match VB6 attribute rules
+    While Found
+      ItemName$ = PeekS(@FindData\cFileName[0])
+      ItemAttr = FindData\dwFileAttributes
+      
+      ; Skip "." and ".." unless explicitly searching for directories
+      If ItemName$ <> "." And ItemName$ <> ".."
+        ; Exclude hidden, system, or directory items unless requested in Attributes
+        If ((ItemAttr & #FILE_ATTRIBUTE_DIRECTORY) = 0 Or (g_DirAttributes & #vbDirectory)) And
+           ((ItemAttr & #FILE_ATTRIBUTE_HIDDEN) = 0    Or (g_DirAttributes & #vbHidden)) And
+           ((ItemAttr & #FILE_ATTRIBUTE_SYSTEM) = 0    Or (g_DirAttributes & #vbSystem))
+          ProcedureReturn ItemName$
+        EndIf
+      EndIf
+      
+      Found = FindNextFile_(g_DirSearchHandle, @FindData)
+    Wend
+    
+    ; Clean up handle when no more files match
+    If g_DirSearchHandle <> #INVALID_HANDLE_VALUE
+      FindClose_(g_DirSearchHandle)
+      g_DirSearchHandle = #INVALID_HANDLE_VALUE
+    EndIf
+    ProcedureReturn ""
+  EndProcedure
+
+  Procedure.i FileCopy(Source$, Destination$)
+    ProcedureReturn CopyFile(Source$, Destination$)
+  EndProcedure
+
+  Procedure.i Kill(PathName$)
+    ; Supports wildcards (* and ?) like VB6 Kill
+    Protected Folder$ = GetPathPart(PathName$)
+    Protected Match$ = Dir(PathName$, #vbNormal)
+    Protected Count.i = 0
+    While Match$ <> ""
+      If DeleteFile(Folder$ + Match$)
+        Count + 1
+      EndIf
+      Match$ = Dir()
+    Wend
+    ProcedureReturn Count
+  EndProcedure
+
+  Procedure.i MkDir(Path$)
+    ProcedureReturn CreateDirectory(Path$)
+  EndProcedure
+
+  Procedure.i RmDir(Path$)
+    ProcedureReturn DeleteDirectory(Path$, "")
+  EndProcedure
+
+  Procedure.i ChDir(Path$)
+    ProcedureReturn SetCurrentDirectory(Path$)
+  EndProcedure
+
+  Procedure.s CurDir(Drive$ = "")
+    Protected Current$ = GetCurrentDirectory()
+    If Drive$ <> "" And Left(UCase(Current$), 1) <> Left(UCase(Drive$), 1)
+      ; Query drive-specific current directory via WinAPI
+      Protected Buffer$ = Space(#MAX_PATH)
+      If GetFullPathName_(Left(Drive$, 1) + ":", #MAX_PATH, @Buffer$, 0) > 0
+        ProcedureReturn Buffer$
+      EndIf
+    EndIf
+    ProcedureReturn Current$
+  EndProcedure
+
+  Procedure.q FileLen(PathName$)
+    ProcedureReturn FileSize(PathName$)
+  EndProcedure
+
+  Procedure.q FileDateTime(PathName$)
+    ProcedureReturn GetFileDate(PathName$, #PB_Date_Modified)
+  EndProcedure
+
+  Procedure.i GetAttr(PathName$)
+    Protected Attr.i = GetFileAttributes(PathName$)
+    If Attr = -1 : ProcedureReturn 0 : EndIf
+    ; VB6 attribute constants match WinAPI FILE_ATTRIBUTE_* flags directly
+    ProcedureReturn Attr & ($01 | $02 | $04 | $10 | $20)
+  EndProcedure
+
+  Procedure.i SetAttr(PathName$, Attributes.i)
+    ProcedureReturn SetFileAttributes(PathName$, Attributes)
+  EndProcedure
+
+  Procedure.i FreeFile(RangeNumber.i = 0)
+    ; Returns a PureBasic #PB_Any compatible identifier or sequential handle
+    Static NextHandle.i = 1
+    If RangeNumber = 1 And NextHandle < 256
+      NextHandle = 256
+    EndIf
+    While IsFile(NextHandle)
+      NextHandle + 1
+    Wend
+    ProcedureReturn NextHandle
+  EndProcedure
+  
+  ;- ======================================================================
+  ;-   S Y S T E M   A N D   P R O C E S S   F U N C T I O N S
+  ;- ======================================================================
+
+  ; Returns the string associated with an operating system environment variable
+  Procedure.s Environ(Expression$)
+    ; Note: In VB6, Expression can also be a 1-based index; here name lookup is primary
+    ProcedureReturn GetEnvironmentVariable(Expression$)
+  EndProcedure
+
+  ; Runs an executable program and returns its OS process ID (PID)
+  Procedure.i Shell(PathName$, WindowStyle.i = #vbNormal)
+    Protected Flags.i = 0
+    Protected Program$, Params$, SpacePos.i, ProgramID.i
+    
+    ; Split executable path and arguments (handling quoted paths)
+    PathName$ = Trim(PathName$)
+    If Left(PathName$, 1) = #DQUOTE$
+      SpacePos = FindString(PathName$, #DQUOTE$, 2)
+      If SpacePos > 0
+        Program$ = Mid(PathName$, 2, SpacePos - 2)
+        Params$  = Trim(Mid(PathName$, SpacePos + 1))
+      EndIf
+    Else
+      SpacePos = FindString(PathName$, " ")
+      If SpacePos > 0
+        Program$ = Left(PathName$, SpacePos - 1)
+        Params$  = Trim(Mid(PathName$, SpacePos + 1))
+      Else
+        Program$ = PathName$
+      EndIf
+    EndIf
+    
+    If WindowStyle = 0 : Flags = #PB_Program_Hide : EndIf
+    ProgramID = RunProgram(Program$, Params$, "", #PB_Program_Open | Flags)
+    If ProgramID
+      ProcedureReturn ProgramID(ProgramID)
+    EndIf
+    ProcedureReturn 0
+  EndProcedure
+
+  ; Activates an application window by its title
+  Procedure.i AppActivate(Title$, Wait.i = #vbFalse)
+    Protected hWnd.i = FindWindow_(0, @Title$)
+    If hWnd
+      SetForegroundWindow_(hWnd)
+      ProcedureReturn #vbTrue
+    EndIf
+    ProcedureReturn #vbFalse
+  EndProcedure
+
+  ; Yields execution so that the operating system can process other events
+  Procedure DoEvents()
+    While WindowEvent() : Wend
+  EndProcedure
+
+  ; Sounds a tone through the computer's speaker
+  Procedure Beep()
+    MessageBeep_(#MB_OK)
+  EndProcedure
+
+  ; Returns the argument portion of the command line used to launch the program
+  Procedure.s Command()
+    Protected CmdLine$ = PeekS(GetCommandLine_())
+    Protected SpacePos.i
+    CmdLine$ = Trim(CmdLine$)
+    If Left(CmdLine$, 1) = #DQUOTE$
+      SpacePos = FindString(CmdLine$, #DQUOTE$, 2)
+      If SpacePos > 0 : ProcedureReturn Trim(Mid(CmdLine$, SpacePos + 1)) : EndIf
+    Else
+      SpacePos = FindString(CmdLine$, " ")
+      If SpacePos > 0 : ProcedureReturn Trim(Mid(CmdLine$, SpacePos + 1)) : EndIf
+    EndIf
+    ProcedureReturn ""
+  EndProcedure
+  
+  ;- ======================================================================
+  ;-   R E G I S T R Y   F U N C T I O N S   ( W I N D O W S   A P I )
+  ;- ======================================================================
+
+  #VB_REG_BASE_PATH$ = "Software\VB and VBA Program Settings\"
+
+  ; Saves or creates an application entry in the Windows registry
+  Procedure.i SaveSetting(AppName$, Section$, Key$, Setting$)
+    Protected SubKey$ = #VB_REG_BASE_PATH$ + AppName$ + "\" + Section$
+    Protected hKey.i, Disposition.l, Res.l
+    
+    Res = RegCreateKeyEx_(#HKEY_CURRENT_USER, @SubKey$, 0, 0, #REG_OPTION_NON_VOLATILE, #KEY_WRITE, 0, @hKey, @Disposition)
+    If Res = #ERROR_SUCCESS
+      Res = RegSetValueEx_(hKey, @Key$, 0, #REG_SZ, @Setting$, (Len(Setting$) + 1) * SizeOf(Character))
+      RegCloseKey_(hKey)
+      If Res = #ERROR_SUCCESS : ProcedureReturn #vbTrue : EndIf
+    EndIf
+    ProcedureReturn #vbFalse
+  EndProcedure
+
+  ; Returns a key setting value from an application's entry in the Windows registry
+  Procedure.s GetSetting(AppName$, Section$, Key$, Default$ = "")
+    Protected SubKey$ = #VB_REG_BASE_PATH$ + AppName$ + "\" + Section$
+    Protected hKey.i, DataType.l, DataSize.l, *Buffer, Result$ = Default$
+    
+    If RegOpenKeyEx_(#HKEY_CURRENT_USER, @SubKey$, 0, #KEY_READ, @hKey) = #ERROR_SUCCESS
+      If RegQueryValueEx_(hKey, @Key$, 0, @DataType, 0, @DataSize) = #ERROR_SUCCESS And DataSize > 0
+        *Buffer = AllocateMemory(DataSize + SizeOf(Character))
+        If *Buffer
+          If RegQueryValueEx_(hKey, @Key$, 0, @DataType, *Buffer, @DataSize) = #ERROR_SUCCESS
+            Result$ = PeekS(*Buffer)
+          EndIf
+          FreeMemory(*Buffer)
+        EndIf
+      EndIf
+      RegCloseKey_(hKey)
+    EndIf
+    ProcedureReturn Result$
+  EndProcedure
+
+  ; Deletes a section or key setting from an application's entry in the Windows registry
+  Procedure.i DeleteSetting(AppName$, Section$ = "", Key$ = "")
+    Protected SubKey$ = #VB_REG_BASE_PATH$ + AppName$
+    Protected hKey.i, Res.l
+    
+    If Section$ <> "" : SubKey$ + "\" + Section$ : EndIf
+    
+    If Key$ <> ""
+      ; Delete a specific value inside the section
+      If RegOpenKeyEx_(#HKEY_CURRENT_USER, @SubKey$, 0, #KEY_SET_VALUE, @hKey) = #ERROR_SUCCESS
+        Res = RegDeleteValue_(hKey, @Key$)
+        RegCloseKey_(hKey)
+        If Res = #ERROR_SUCCESS : ProcedureReturn #vbTrue : EndIf
+      EndIf
+    Else
+      
+      ; TODO! Ceck correct RegDeleteTree_ 
+      ; Delete the entire section or application subkey tree
+;       If RegDeleteTreeA_(#HKEY_CURRENT_USER, @SubKey$) = #ERROR_SUCCESS
+;         ProcedureReturn #vbTrue
+;       EndIf
+    EndIf
+    ProcedureReturn #vbFalse
+  EndProcedure
+
+  ; Populates a PureBasic Map with all key/value pairs from a registry section (replaces VB6 2D Variant array)
+  Procedure.i GetAllSettings(AppName$, Section$, Map Settings.s())
+    Protected SubKey$ = #VB_REG_BASE_PATH$ + AppName$ + "\" + Section$
+    Protected hKey.i, Index.l = 0, ValNameLen.l, DataLen.l, DataType.l
+    Protected ValName$ = Space(256), *DataBuf
+    
+    ClearMap(Settings())
+    If RegOpenKeyEx_(#HKEY_CURRENT_USER, @SubKey$, 0, #KEY_READ, @hKey) = #ERROR_SUCCESS
+      *DataBuf = AllocateMemory(4096)
+      If *DataBuf
+        While #True
+          ValNameLen = 256
+          DataLen = 4096
+          If RegEnumValue_(hKey, Index, @ValName$, @ValNameLen, 0, @DataType, *DataBuf, @DataLen) <> #ERROR_SUCCESS
+            Break
+          EndIf
+          If DataType = #REG_SZ Or DataType = #REG_EXPAND_SZ
+            Settings(Left(ValName$, ValNameLen)) = PeekS(*DataBuf)
+          EndIf
+          Index + 1
+        Wend
+        FreeMemory(*DataBuf)
+      EndIf
+      RegCloseKey_(hKey)
+    EndIf
+    ProcedureReturn MapSize(Settings())
+  EndProcedure
+  
+    ;- ======================================================================
+  ;-   F I N A N C I A L   F U N C T I O N S
+  ;- ======================================================================
+
+  ; Returns the future value of an annuity based on periodic, constant payments and a constant interest rate
+  ; Due: 0 = end of period (default), 1 = beginning of period
+  Procedure.d FV(Rate.d, NPer.d, Pmt.d, PV.d = 0.0, Due.i = 0)
+    Protected Term.d
+    If Rate = 0.0
+      ProcedureReturn -PV - (Pmt * NPer)
+    EndIf
+    Term = Pow(1.0 + Rate, NPer)
+    ProcedureReturn -PV * Term - Pmt * (1.0 + Rate * Due) * (Term - 1.0) / Rate
+  EndProcedure
+
+  ; Returns the present value of an annuity based on periodic, constant payments and a constant interest rate
+  Procedure.d PV(Rate.d, NPer.d, Pmt.d, FV.d = 0.0, Due.i = 0)
+    Protected Term.d
+    If Rate = 0.0
+      ProcedureReturn -FV - (Pmt * NPer)
+    EndIf
+    Term = Pow(1.0 + Rate, NPer)
+    ProcedureReturn (-FV - Pmt * (1.0 + Rate * Due) * (Term - 1.0) / Rate) / Term
+  EndProcedure
+
+  ; Returns the payment for an annuity based on periodic, constant payments and a constant interest rate
+  Procedure.d Pmt(Rate.d, NPer.d, PV.d, FV.d = 0.0, Due.i = 0)
+    Protected Term.d
+    If Rate = 0.0
+      ProcedureReturn (-FV - PV) / NPer
+    EndIf
+    Term = Pow(1.0 + Rate, NPer)
+    ProcedureReturn (-FV - PV * Term) / ((1.0 + Rate * Due) * (Term - 1.0) / Rate)
+  EndProcedure
+
+  ; Returns the interest payment for a given period of an annuity
+  Procedure.d IPmt(Rate.d, Per.d, NPer.d, PV.d, FV.d = 0.0, Due.i = 0)
+    Protected Payment.d = Pmt(Rate, NPer, PV, FV, Due)
+    Protected Balance.d
+    If Due = 1 And Per = 1.0
+      ProcedureReturn 0.0
+    EndIf
+    If Due = 1
+      Balance = FV(Rate, Per - 2.0, Payment, PV, 1)
+    Else
+      Balance = FV(Rate, Per - 1.0, Payment, PV, 0)
+    EndIf
+    ProcedureReturn Balance * Rate
+  EndProcedure
+
+  ; Returns the principal payment for a given period of an annuity
+  Procedure.d PPmt(Rate.d, Per.d, NPer.d, PV.d, FV.d = 0.0, Due.i = 0)
+    ProcedureReturn Pmt(Rate, NPer, PV, FV, Due) - IPmt(Rate, Per, NPer, PV, FV, Due)
+  EndProcedure
+
+  ; Returns the number of periods for an annuity based on periodic, constant payments
+  Procedure.d NPer(Rate.d, Pmt.d, PV.d, FV.d = 0.0, Due.i = 0)
+    Protected Num.d, Den.d
+    If Rate = 0.0
+      ProcedureReturn (-FV - PV) / Pmt
+    EndIf
+    Num = Pmt * (1.0 + Rate * Due) - FV * Rate
+    Den = PV * Rate + Pmt * (1.0 + Rate * Due)
+    ProcedureReturn Log(Num / Den) / Log(1.0 + Rate)
+  EndProcedure
+
+  ; Returns the straight-line depreciation of an asset for a single period
+  Procedure.d SLN(Cost.d, Salvage.d, Life.d)
+    If Life = 0.0 : ProcedureReturn 0.0 : EndIf
+    ProcedureReturn (Cost - Salvage) / Life
+  EndProcedure
+
+  ; Returns the depreciation of an asset for a specific time period using double-declining balance
+  Procedure.d DDB(Cost.d, Salvage.d, Life.d, Period.d, Factor.d = 2.0)
+    Protected TotalDep.d = 0.0, Dep.d = 0.0, i.i, MaxPer.i = Int(Period)
+    If Life <= 0.0 Or Period < 1.0 Or Period > Life : ProcedureReturn 0.0 : EndIf
+    For i = 1 To MaxPer
+      Dep = (Cost - TotalDep) * (Factor / Life)
+      If (Cost - TotalDep - Dep) < Salvage
+        Dep = Cost - TotalDep - Salvage
+      EndIf
+      If Dep < 0.0 : Dep = 0.0 : EndIf
+      TotalDep + Dep
+    Next
+    ProcedureReturn Dep
+  EndProcedure
+
+  ; Returns the sum-of-years' digits depreciation of an asset for a specified period
+  Procedure.d SYD(Cost.d, Salvage.d, Life.d, Period.d)
+    Protected SumYears.d = Life * (Life + 1.0) / 2.0
+    If SumYears = 0.0 : ProcedureReturn 0.0 : EndIf
+    ProcedureReturn (Cost - Salvage) * ((Life - Period + 1.0) / SumYears)
+  EndProcedure
+  
+    ;- ======================================================================
+  ;-   C O L O R   A N D   G R A P H I C S   H E L P E R S
+  ;- ======================================================================
+
+  ; Returns the RGB color code corresponding to the legacy QuickBasic color number (0..15)
+  Procedure.l QBColor(Color.i)
+    Select Color
+      Case 0  : ProcedureReturn $000000 ; Black
+      Case 1  : ProcedureReturn $800000 ; Blue
+      Case 2  : ProcedureReturn $008000 ; Green
+      Case 3  : ProcedureReturn $808000 ; Cyan
+      Case 4  : ProcedureReturn $000080 ; Red
+      Case 5  : ProcedureReturn $800080 ; Magenta
+      Case 6  : ProcedureReturn $008080 ; Yellow (Brown)
+      Case 7  : ProcedureReturn $C0C0C0 ; White (Light Gray)
+      Case 8  : ProcedureReturn $808080 ; Gray
+      Case 9  : ProcedureReturn $FF0000 ; Light Blue
+      Case 10 : ProcedureReturn $00FF00 ; Light Green
+      Case 11 : ProcedureReturn $FFFF00 ; Light Cyan
+      Case 12 : ProcedureReturn $0000FF ; Light Red
+      Case 13 : ProcedureReturn $FF00FF ; Light Magenta
+      Case 14 : ProcedureReturn $00FFFF ; Light Yellow
+      Case 15 : ProcedureReturn $FFFFFF ; Bright White
+    EndSelect
+    ProcedureReturn 0
+  EndProcedure
+
+  ; Resolves VB6 system color constants ($800000xx, e.g. #vbButtonFace) to actual RGB values
+  Procedure.l TranslateColor(VbColor.l)
+    If (VbColor & $80000000)
+      ProcedureReturn GetSysColor_(VbColor & $FF)
+    EndIf
+    ProcedureReturn VbColor & $FFFFFF
+  EndProcedure
+
+  ; Converts VB6 Twips (1440 twips = 1 inch) to horizontal screen pixels
+  Procedure.i TwipsToPixelsX(Twips.f)
+    Protected hDC.i = GetDC_(0)
+    Protected DpiX.i = GetDeviceCaps_(hDC, #LOGPIXELSX)
+    ReleaseDC_(0, hDC)
+    If DpiX <= 0 : DpiX = 96 : EndIf
+    ProcedureReturn Round((Twips / 1440.0) * DpiX, 0)
+  EndProcedure
+
+  ; Converts VB6 Twips (1440 twips = 1 inch) to vertical screen pixels
+  Procedure.i TwipsToPixelsY(Twips.f)
+    Protected hDC.i = GetDC_(0)
+    Protected DpiY.i = GetDeviceCaps_(hDC, #LOGPIXELSY)
+    ReleaseDC_(0, hDC)
+    If DpiY <= 0 : DpiY = 96 : EndIf
+    ProcedureReturn Round((Twips / 1440.0) * DpiY, 0)
+  EndProcedure
+
+  ; Converts horizontal screen pixels to VB6 Twips
+  Procedure.f PixelsToTwipsX(Pixels.i)
+    Protected hDC.i = GetDC_(0)
+    Protected DpiX.i = GetDeviceCaps_(hDC, #LOGPIXELSX)
+    ReleaseDC_(0, hDC)
+    If DpiX <= 0 : DpiX = 96 : EndIf
+    ProcedureReturn (Pixels * 1440.0) / DpiX
+  EndProcedure
+
+  ; Converts vertical screen pixels to VB6 Twips
+  Procedure.f PixelsToTwipsY(Pixels.i)
+    Protected hDC.i = GetDC_(0)
+    Protected DpiY.i = GetDeviceCaps_(hDC, #LOGPIXELSY)
+    ReleaseDC_(0, hDC)
+    If DpiY <= 0 : DpiY = 96 : EndIf
+    ProcedureReturn (Pixels * 1440.0) / DpiY
+  EndProcedure
+  
+    ;- ======================================================================
+  ;-   C L I P B O A R D   F U N C T I O N S   ( V B 6   C L I P B O A R D )
+  ;- ======================================================================
+
+  ; Clears the contents of the Windows clipboard
+  Procedure ClipboardClear()
+    ClearClipboard()
+  EndProcedure
+
+  ; Puts a text string onto the Windows clipboard
+  Procedure ClipboardSetText(Data$, Format.i = #vbCFText)
+    ; PureBasic SetClipboardText() automatically handles Unicode (CF_UNICODETEXT) and ANSI (CF_TEXT)
+    SetClipboardText(Data$)
+  EndProcedure
+
+  ; Returns a text string from the Windows clipboard
+  Procedure.s ClipboardGetText(Format.i = #vbCFText)
+    ProcedureReturn GetClipboardText()
+  EndProcedure
+
+  ; Puts an image onto the Windows clipboard using a PureBasic ImageID (or HBITMAP handle)
+  Procedure ClipboardSetData(ImageID.i, Format.i = #vbCFBitmap)
+    If ImageID
+      SetClipboardImage(ImageID)
+    EndIf
+  EndProcedure
+
+  ; Returns a PureBasic image handle (#PB_Any ID) from the Windows clipboard, or 0 if empty
+  Procedure.i ClipboardGetData(Format.i = #vbCFBitmap)
+    ProcedureReturn GetClipboardImage(#PB_Any)
+  EndProcedure
+
+  ; Returns #vbTrue if the clipboard currently contains data matching the specified VB6 format constant
+  Procedure.i ClipboardGetFormat(Format.i)
+    ; VB6 clipboard constants (#vbCFText = 1, #vbCFBitmap = 2, #vbCFMetafile = 3, #vbCFDIB = 8, #vbCFPalette = 9)
+    ; map 1:1 to standard Windows API CF_* clipboard format IDs
+    If Format = #vbCFText
+      If IsClipboardFormatAvailable_(#CF_UNICODETEXT) Or IsClipboardFormatAvailable_(#CF_TEXT)
+        ProcedureReturn #vbTrue
+      EndIf
+    ElseIf IsClipboardFormatAvailable_(Format)
+      ProcedureReturn #vbTrue
+    EndIf
+    ProcedureReturn #vbFalse
+  EndProcedure
+  
+  ;- ======================================================================
+  ;-   C L A S S I C   F I L E   I / O   H E L P E R   F U N C T I O N S
+  ;- ======================================================================
+
+  ; Returns #vbTrue (-1) if the end of an opened file has been reached, otherwise #vbFalse (0)
+  Procedure.i vbEof(FileNumber.i)
+    If IsFile(FileNumber)
+      If Eof(FileNumber)
+        ProcedureReturn #vbTrue
+      EndIf
+    EndIf
+    ProcedureReturn #vbFalse
+  EndProcedure
+
+  ; Returns the size in bytes of an open file
+  Procedure.q vbLof(FileNumber.i)
+    If IsFile(FileNumber)
+      ProcedureReturn Lof(FileNumber)
+    EndIf
+    ProcedureReturn 0
+  EndProcedure
+
+  ; Returns the current read/write position within an open file (0-based byte offset in PB)
+  Procedure.q vbLoc(FileNumber.i)
+    If IsFile(FileNumber)
+      ProcedureReturn Loc(FileNumber)
+    EndIf
+    ProcedureReturn 0
+  EndProcedure
+
+  ; Returns the current read/write position within an open file (1-based byte position like VB6)
+  Procedure.q Seek(FileNumber.i)
+    If IsFile(FileNumber)
+      ProcedureReturn Loc(FileNumber) + 1
+    EndIf
+    ProcedureReturn 0
+  EndProcedure
+
+  ; Sets the position for the next read/write operation within an open file (1-based position like VB6)
+  Procedure SetSeek(FileNumber.i, Position.q)
+    If IsFile(FileNumber) And Position >= 1
+      FileSeek(FileNumber, Position - 1)
+    EndIf
+  EndProcedure
+
+  ; Reads a single line from an open sequential file (replaces VB6 'Line Input #FileNumber, var$')
+  Procedure.s LineInput(FileNumber.i)
+    If IsFile(FileNumber)
+      ProcedureReturn ReadString(FileNumber)
+    EndIf
+    ProcedureReturn ""
+  EndProcedure
+
+  ; Writes a line of text with newline to a sequential file (replaces VB6 'Print #FileNumber, text$')
+  Procedure PrintLine(FileNumber.i, Text$ = "")
+    If IsFile(FileNumber)
+      WriteStringN(FileNumber, Text$)
+    EndIf
+  EndProcedure
+
+  ; Reads a specified number of characters from an open file (replaces VB6 'Input(count, #FileNumber)')
+  Procedure.s InputString(NumberOfChars.i, FileNumber.i)
+    If IsFile(FileNumber) And NumberOfChars > 0
+      ProcedureReturn ReadString(FileNumber, #PB_File_IgnoreEOL, NumberOfChars)
+    EndIf
+    ProcedureReturn ""
+  EndProcedure
+
+  ; Closes all open disk files (replaces VB6 'Reset' statement)
+  Procedure Reset()
+    CloseFile(#PB_All)
+  EndProcedure
+
 EndModule
+
+CompilerIf #PB_Compiler_IsMainFile
+  
+  UseModule VB
+  
+  Define CleanText$ = StrConv(Trim("  hello vb6 world  "), #vbProperCase)
+  Define DueDate.q = DateAdd("m", 3, DateSerial(2026, 1, 15))
+  MsgBox("DateAdd (+3m): " + FormatDate("%yyyy-%mm-%dd", DueDate), #vbInformation, "Demo")
+
+CompilerEndIf
 
 
 ; ----------------------------------------------------------------------
@@ -1436,8 +2620,10 @@ EndModule
 
 ; Variant (With numbers) 	16 bytes 	Any numeric value up To the range of a Double
 ; Variant (With characters) 	22 bytes + string length (24 bytes on 64-bit systems) 	Same range As For variable-length String
-; IDE Options = PureBasic 6.21 (Windows - x64)
-; CursorPosition = 961
-; Folding = --
+; IDE Options = PureBasic 6.30 (Windows - x64)
+; CursorPosition = 1243
+; FirstLine = 93
+; Folding = ----------------
+; Markers = 1811
 ; Optimizer
 ; CPU = 5

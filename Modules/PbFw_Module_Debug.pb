@@ -44,7 +44,7 @@ XIncludeFile "PbFw_Module_PX.pb"          ; PX::     PureBasic extention Module
 
 DeclareModule DBG
     
-  Enumeration EExceptions 0
+  Enumeration eExceptions 0
     #DBG_Err_Unknown
     #DBG_Err_PointerIsNull              ; 1
     #DBG_Err_IdenticalPointers          ; if 2 identical pointers are not allowd
@@ -76,11 +76,11 @@ DeclareModule DBG
   ;                  Exception Macros. #PbFwCfg_Module_CheckPointerException is the Module local Switch for On/Off 
   ;                  Pointer Exception Check in the local Module calling CheckPointer Macros
   
-  Macro mac_CheckPointer(ptr, ret=0)
+  Macro mac_CheckPointer(ptr, ProcRet=0)
     CompilerIf #PbFwCfg_Module_CheckPointerException And PbFw::#PbFwCfg_Global_CheckPointerException
       If Not ptr
         DBG::Exception(#PB_Compiler_Module, #PB_Compiler_Procedure, DBG::#DBG_Err_PointerIsNull) 
-        ProcedureReturn ret
+        ProcedureReturn ProcRet
       EndIf 
     CompilerEndIf
   EndMacro
@@ -415,7 +415,15 @@ Module DBG
         ErrorMessage$ + "RSI = " + Str(ErrorRegister(#PB_OnError_RSI)) + Chr(13)
         ErrorMessage$ + "RDI = " + Str(ErrorRegister(#PB_OnError_RDI)) + Chr(13)
         ErrorMessage$ + "RSP = " + Str(ErrorRegister(#PB_OnError_RSP)) + Chr(13)
-        ErrorMessage$ + "Display of registers R8-R15 skipped."         + Chr(13)
+        ErrorMessage$ + "R8 = " + Str(ErrorRegister(#PB_OnError_R8)) + Chr(13)
+        ErrorMessage$ + "R9 = " + Str(ErrorRegister(#PB_OnError_R9)) + Chr(13)
+        ErrorMessage$ + "R10 = " + Str(ErrorRegister(#PB_OnError_R10)) + Chr(13)
+        ErrorMessage$ + "R11 = " + Str(ErrorRegister(#PB_OnError_R11)) + Chr(13)
+        ErrorMessage$ + "R12 = " + Str(ErrorRegister(#PB_OnError_R12)) + Chr(13)
+        ErrorMessage$ + "R13 = " + Str(ErrorRegister(#PB_OnError_R13)) + Chr(13)
+        ErrorMessage$ + "R14 = " + Str(ErrorRegister(#PB_OnError_R14)) + Chr(13)
+        ErrorMessage$ + "R15 = " + Str(ErrorRegister(#PB_OnError_R15)) + Chr(13)
+        ;ErrorMessage$ + "Display of registers R8-R15 skipped."         + Chr(13)
    
     CompilerEndSelect
    
@@ -595,9 +603,9 @@ CompilerEndIf
 
 DisableExplicit
 
-; IDE Options = PureBasic 6.20 Beta 4 (Windows - x64)
-; CursorPosition = 456
-; FirstLine = 380
+; IDE Options = PureBasic 6.30 (Windows - x64)
+; CursorPosition = 52
+; FirstLine = 45
 ; Folding = -----
 ; Optimizer
 ; CPU = 5
