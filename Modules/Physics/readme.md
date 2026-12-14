@@ -1,8 +1,14 @@
-# ⚙️ Automation Engineering & Physics Subframework
+# ⚙️ Automation Engineering & Industrial Physics Subframework
 
-This directory houses the **Automation Engineering & Industrial Physics** subsystem of the PureBasic Framework (`PbFw`). Designed specifically for **automation engineers, controls developers, and system integrators**, it provides high-precision, deterministic, and production-ready mathematical models for designing, sizing, and programming industrial control systems (PLCs, IPCs, and SCADA/HMI applications).
+This directory houses the **Automation Engineering & Industrial Physics** subsystem of the PureBasic Framework (`PbFw`). Built by practitioners out of real-world field necessity, it serves as an **engineering companion and verification toolkit for automation engineers** who design, commission, and program industrial control systems.
 
-Instead of isolated formulas, this subframework unifies **Thermodynamics, Fluid Dynamics, HVAC/Clima, Electrical Engineering, Drive Systems, and Unit Conversions** into a single cohesive toolkit—making it ideal for real-time process control, digital twins, machine sizing, and PLC logic prototyping (including IEC 61131-3 / SCL references).
+### Origin & Evolution
+For years, this codebase existed as a battle-tested but scattered collection of standalone procedures—written on the fly during commissioning and engineering projects whenever a quick calculation was needed. With the help of modern AI-assisted refactoring, these isolated snippets have now been **consolidated, standardized, and unified into a clean, modular architecture**, making years of accumulated field formulas easily accessible and immediately usable across projects.
+
+### Why This Subframework Exists
+During system engineering and on-site commissioning, automation engineers rarely have every thermodynamic, hydraulic, or electrical formula memorized—yet they constantly need to validate process parameters, cross-check vendor specifications, and pre-calculate data for their control logic. Instead of relying blindly on third-party datasheets or spending hours digging through textbooks, this toolkit lets you **rapidly verify calculations, simulate operating points, and generate precomputed lookup tables** (e.g., refrigerant saturation curves or linearization tables for PLC blocks).
+
+Unifying **Thermodynamics, Fluid Dynamics, HVAC/Clima, Refrigeration, Electrical Engineering, Drive Systems, and Unit Conversions** in one cohesive library, this collection bridges the gap between physical process engineering and practical control system development.
 
 ---
 
