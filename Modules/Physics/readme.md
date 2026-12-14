@@ -1,75 +1,83 @@
-# ⚡ Electrical Framework Submodules
+# ⚙️ Automation Engineering & Physics Subframework
 
-This directory houses the **Electrical Engineering & Drive Systems** subsystem of the PureBasic Framework (`PbFw`). It contains high-precision, production-ready modules optimized for industrial machinery design, control cabinet compliance, three-phase grid analysis, and automated electrical drive trains.
+This directory houses the **Automation Engineering & Industrial Physics** subsystem of the PureBasic Framework (`PbFw`). Designed specifically for **automation engineers, controls developers, and system integrators**, it provides high-precision, deterministic, and production-ready mathematical models for designing, sizing, and programming industrial control systems (PLCs, IPCs, and SCADA/HMI applications).
 
-## 📁 Directory Structure
-
-📁 Electrical
-├── 📄 PbFw_Module_VDE.pb             --> Module "VDE" (Installation Regulations)
-├── 📄 PbFw_Module_ThreePhase.pb      --> Module "E3P" (Electrical 3-Phase Systems)
-└── 📄 PbFw_Module_ElectricalDrive.pb --> Module "EDRV" (Electrical Drive Systems)
+Instead of isolated formulas, this subframework unifies **Thermodynamics, Fluid Dynamics, HVAC/Clima, Electrical Engineering, Drive Systems, and Unit Conversions** into a single cohesive toolkit—making it ideal for real-time process control, digital twins, machine sizing, and PLC logic prototyping (including IEC 61131-3 / SCL references).
 
 ---
 
-## 🔍 Module Overview & Core Features
+## 📁 Subframework Architecture & Modules
 
-### 1. `VDE` — Electrical Installation & Compliance
-Implements statutory regulations and engineering safety lookups according to **DIN VDE 0298-4** and **DIN VDE 0100-410**. It features highly optimized internal `DataSection` architectures for zero runtime performance footprints.
-*   **Current Capacity Database:** Integrated Lapp T12-1 base values ranging from `0.08 mm²` up to `500 mm²` across standard installation categories.
-*   **Environmental & Packing Derating:** Quick lookups for temperature correction factors and cable bundling accumulation reduction rules (Table 12-6).
-*   **Voltage Drop Calculator:** Exact metric scaling for percentage losses and absolute limits across Single-Phase AC and Three-Phase systems.
-*   **Max Permissible Lengths:** Solves back from standard limits (e.g., VDE 3.0% drop rule) to find safe maximum structural path lengths.
-*   **Breaker Tripping Conditions:** Computes required short-circuit current ($I_k$) and maximum allowed loop impedance ($Z_s$) to guarantee mandatory `0.4-second` automatic disconnection limits for B, C, and D trip curve characteristics.
+The subframework is organized into specialized engineering domains that seamlessly interlock:
 
-### 2. `E3P` — Three-Phase Grid Mechanics
-Provides advanced mathematical profiling for industrial balanced and unbalanced alternating current power distribution.
-*   **Power Analytics:** Instantaneous multi-vector separation of **Active Power** ($W$), **Apparent Power** ($VA$), and **Reactive Power** ($var$).
-*   **Unbalanced Load Metrics:** Summation modeling for asymmetrical phases alongside exact phase-to-neutral vector translations.
-*   **Neutral Conductor Current:** Calculates structural return flow currents ($I_N$) in star configurations to prevent neutral conductor line overloading.
-*   **Power Factor Optimization:** Calculates required reactive power capabilities ($Q_c$) for automated plant capacitor banks to step-up poor lag metrics to targeted industrial power factors.
+### 🌡️ Thermodynamics, HVAC & Psychrometrics
+* **`PbFw_Module_TD.pb` & `PbFw_Module_TD_Schlatter.pb`** — Core thermodynamic state calculations, enthalpy, entropy, and phase-change modeling.
+* **`PbFw_TheromDynamic_DataSection.pbi`** — Precompiled lookup tables for zero-overhead runtime performance.
+* **`PbFw_Module_AIR.pb` & `PbFw_Module_CLIMA.pb`** — Moist air properties, psychrometric calculations (dew point, relative/absolute humidity, wet-bulb temperature), and climate control logic.
+* **`PbFw_Module_HeatEx.pb`** — Heat exchanger sizing, thermal transfer efficiency, and LMTD/NTU modeling.
 
-### 3. `EDRV` — Electrical Drive Systems & Automation
-A holistic automation pipeline model tracking energies seamlessly from VFD (variable frequency drive) configurations down to linear physical conveyor velocities.
-*   **Nameplate Analytics:** Instantly derives structural nominal motor torques ($M_n$) and native operating efficiencies ($\eta$) directly from machine plate specs ($kW$, $RPM$, $A$, $\cos\varphi$).
-*   **VFD Modulation:** Converts driving electrical output frequencies ($Hz$) straight to synchronous engine shaft speeds and vice versa.
-*   **Extended VFD Control (87Hz / 95Hz Curves):** Advanced mapping logic calculating structural U/f voltage boosts and extended constant torque plateaus before entering destructive field weakening modes.
-*   **Transmission Sizing:** Interlocking gear ratio calculations mapping input/output speeds alongside efficiency mechanical loss factors.
-*   **Linear Conveyor Motions:** Flexible multi-unit conversion scaling roller rotations ($RPM$) seamlessly to belt velocities—fully supporting custom unit flags for both **Meters per second ($m/s$)** and **Meters per minute ($m/min$)**.
+### 💧 Fluid Dynamics, Piping & Process Media
+* **`PbFw_Module_Fluid.pb` & `PbFw_Module_FluidMath.pb`** — Pressure drop, Reynolds numbers, flow regimes, and hydraulic resistance calculations.
+* **`PbFw_Module_FluidNet.pb`** — Pipe network modeling and flow distribution analysis.
+* **`PbFw_Module_Duct.pb` & `PbFw_Module_Valves.pb`** — Ventilation duct sizing, air velocity/pressure losses, and control valve $K_v$ / $C_v$ flow characteristics.
+* **`PbFw_Module_FluidDrive.pb` & `PbFw_Module_AffinityLaws.pb`** — Centrifugal pump and fan scaling laws (flow, head, and power vs. speed).
+* **`PbFw_Module_FluidDB.pb`, `PbFw_Module_Water.pb`, `PbFw_Module_Alcohol.pb`, `PbFw_Module_HOil.pb`** — Thermophysical property databases for water, glycol/alcohol mixtures, and thermal/hydraulic oils.
+
+### 💨 Gases & Refrigeration Cycles
+* **`PbFw_Module_GasDB.pb`, `PbFw_Module_GasMath.pb`, `PbFw_Module_GasMix.pb`** — Real and ideal gas equations, compressibility, and multi-component gas mixture properties.
+* **`PbFw_Module_RefDB.pb` & `PbFw_Module_RefSat.pb`** — Refrigerant property tables and saturation curve lookups (pressure-temperature relationships for refrigeration and heat pump control).
+
+### ⚡ Electrical Engineering & Drive Trains
+* **`PbFw_Module_VDE.pb` (`VDE`)** — Cable sizing, current-carrying capacity (DIN VDE 0298-4), derating factors, voltage drop, and loop impedance / breaker tripping checks (DIN VDE 0100-410).
+* **`PbFw_Module_ElectricalTreePhase.pb` (`E3P`)** — Balanced and unbalanced three-phase AC power analytics ($W$, $VA$, $var$), neutral conductor current ($I_N$), and power factor correction ($\cos\varphi$).
+* **`PbFw_Module_ElectricalDrive.pb` (`EDRV`)** — VFD frequency-to-RPM modulation (including 87Hz/95Hz constant-torque curves), motor nameplate torque/efficiency derivation, gearbox ratios, and linear conveyor kinematics.
+* **`PbFw_Module_Ohm.pb`** — Fundamental electrical resistance, power, and circuit laws.
+
+### 📐 Core Physics, Acoustics & Utilities
+* **`PbFw_Module_Physics.pb`** — Foundational mechanics, kinematics, energy, and general physical constants.
+* **`PbFw_Module_Acoustics.pb`** — Sound pressure/power level conversions ($dB$), attenuation, and acoustic summation for machinery noise compliance.
+* **`PbFw_Module_Wind.pb`** — Wind load, dynamic pressure, and airflow velocity modeling.
+* **`PbFw_Module_UC.pb` (`UC`)** — Standardized engineering unit conversion macros (pressure, temperature, flow, power, speed, length).
+* **`PbFw_Module_ExpCalc.pb`** — Thermodynamic solver for diaphragm expansion vessels according to DIN EN 12828
+* **`PbFw_Module_FanMover.pb`** — Specialized kinematics and actuator positioning for fan/damper control systems.
 
 ---
 
-## 💡 Integration Example
+## 💡 Cross-Domain Automation Example
 
-The power of this framework lies in the seamless, logical interaction between the global unit conversion macros (`UC`), fluid/grid parameters, and drive system metrics:
+The strength of this subframework lies in connecting process physics (e.g., hydraulics/HVAC) directly with drive sizing and electrical cabinet compliance in a single calculation pipeline:
 
 ```purebasic
 ; ==============================================================================
-;  Example: Automated Conveyor Sizing with VDE Cross-Section Compliance Check
+;  Example: Fan/Pump Drive Sizing & VDE Cable Compliance for Control Systems
 ; ==============================================================================
-X_TargetVelocity.d = 45.0 ; The factory line requires 45 m/min
-X_RollerDiameter.d = 0.2  ; 200mm driving pulley
-X_GearboxRatio.d   = 15.0 ; 15:1 planetary gearbox reduction
+EnableExplicit
 
-; 1. Calculate mechanical automation profile (Reverse engineering)
-Define RequiredRollerRpm.d = EDRV::GetRpmFromLinearVelocity(X_TargetVelocity, X_RollerDiameter, EDRV::#EDRV_Unit_Mmin)
-Define RequiredMotorRpm.d  = EDRV::GetMotorRpmFromOutput(RequiredRollerRpm, X_GearboxRatio)
-Define RequiredVfdFreq.d   = EDRV::GetFrequencyFromRequiredRpm(RequiredRollerRpm, 2, X_GearboxRatio) ; 4-pole motor
+; 1. Process & Fluid/Air Requirements (Affinity Laws & Duct/Pipe Sizing)
+X_DesignFlow_m3h.d   = 12000.0 ; Target airflow: 12,000 m³/h
+X_NominalSpeed_rpm.d = 1450.0  ; Nominal fan speed at 50 Hz
+X_OperatingFlow.d    = 9600.0  ; Part-load operating point (80%)
 
-; 2. Profile electrical load assuming a 5.5 kW plant drawing at 400V grid, cos phi 0.85
-Define RequiredCurrentA.d  = E3P::GetCurrentFromActivePower(5500.0, 400.0, 0.85)
+; Scale required speed and shaft power using Affinity Laws
+Define TargetRpm.d     = AffinityLaws::CalcSpeedFromFlow(X_NominalSpeed_rpm, X_DesignFlow_m3h, X_OperatingFlow)
+Define RequiredVfdHz.d = EDRV::GetFrequencyFromRequiredRpm(TargetRpm, 2, 1.0) ; 4-pole motor, direct drive
 
-; 3. Cross-reference VDE regulatory safety limitations for a 60-meter cable run
-Define BaseCapacity.d      = VDE::GetBaseCurrent(2.5, VDE::#VDE_Col_C_MultiInd) ; 2.5 mm² line
-Define VoltsDropPercent.d  = VDE::CalcVoltageDrop(400.0, RequiredCurrentA, 60.0, 2.5, #True)
-Define MaxSafeLength.d     = VDE::CalcMaxCableLength(400.0, 3.0, RequiredCurrentA, 2.5, #True)
+; 2. Electrical Grid Load Profiling (7.5 kW motor at 400V 3-phase, cos phi 0.86)
+Define LineCurrentA.d  = E3P::GetCurrentFromActivePower(7500.0, 400.0, 0.86)
 
-; Outputs show automated compliance state
-Debug "VFD Target Output Frequency: " + StrD(RequiredVfdFreq, 2) + " Hz"
-Debug "Calculated Line Voltage Drop : " + StrD(VoltsDropPercent, 2) + " %"
-Debug "Maximum Safe Length Allowed : " + StrD(MaxSafeLength, 1) + " meters"
+; 3. Control Cabinet & Field Cabling Check (DIN VDE 0298-4, 45m shielded motor cable)
+Define VoltsDropPct.d  = VDE::CalcVoltageDrop(400.0, LineCurrentA, 45.0, 2.5, #True)
+Define MaxCableLen.d   = VDE::CalcMaxCableLength(400.0, 3.0, LineCurrentA, 2.5, #True)
+
+Debug "VFD Target Setpoint : " + StrD(RequiredVfdHz, 2) + " Hz"
+Debug "Motor Line Current  : " + StrD(LineCurrentA, 2) + " A"
+Debug "Voltage Drop (45m)  : " + StrD(VoltsDropPct, 2) + " % (Max safe length: " + StrD(MaxCableLen, 1) + " m)"
 ```
 
-## 🛠️ Performance & Technical Standards
-*   **PureBasic 6.41+ Optimized:** Fully compatible with x86, x64, and modern C-backend compiler engines.
-*   **Mathematical Precision:** Standardized entirely on IEEE double-precision floats (`.d`) to systematically eliminate dangerous rounding accumulation errors over long running industrial tracking tasks.
-*   **Crash-Proof Architecture:** Structurally guarded via integrated safety clamps against negative numeric roots or hardware-crashing Division-by-Zero (`NaN`) faults.
+---
+
+## 🛠️ Industrial & Control Engineering Standards
+
+* **IEEE Double-Precision (`.d`):** All physical and thermodynamic calculations use 64-bit floating-point arithmetic to prevent cumulative drift in integrators, PID loops, and energy counters.
+* **PLC-Friendly Math & Safety Clamps:** Division-by-zero guards, domain clamping (preventing `NaN` or negative square roots on out-of-range sensor inputs), and clear input/output parameter conventions matching IEC 61131-3 function blocks.
+* **PureBasic 6.41+ Optimized:** Tested x64, and the C-backend compiler for maximum execution speed.
