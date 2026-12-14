@@ -1,28 +1,34 @@
-# 🧩 Lightweight Object-Oriented Programming (OOP) in PureBasic
+# 🌊 Signal-Theoretic AI & Neural Network Proof-of-Concept (`Modules/AI`)
 
-This directory provides a simple, clean, and native **Object-Oriented Programming (OOP) pattern** for the PureBasic Framework (`PbFw`).
-
-### Why This Exists & How It Works
-Out of the box, **PureBasic is a procedural language** and does not offer native `Class` keywords, constructors, or inheritance syntax. However, PureBasic natively supports two powerful features:
-1. **`Interface`** (Virtual Method Tables / vTables for calling methods on an object pointer)
-2. **`Module`** (Strict encapsulation of private procedures, data structures, and initialization logic)
-
-By combining **Modules** (as class definitions) with **Interfaces** (as public object contracts), you can build a lightweight, and zero-overhead OOP architecture using 100% pure, standard PureBasic without external preprocessors or compiler hacks.
+> **⚠️ Status: Experimental Proof-of-Concept (PoC)**
+> The modules in this directory are currently an early-stage **Proof-of-Concept** implementing signal-theoretic neural network mechanics in native PureBasic.
+>
+> For the full theoretical paper, mathematical derivations, and interactive browser benchmarks, please see the dedicated repository:
+> 👉 **[Maagic7/IQC-Spectral-AI — Signal-Theoretic Neurons: Inphase-Quadrature-Chirp (IQC / former AFPB)](https://github.com/Maagic7/IQC-Spectral-AI)**
 
 ---
 
-## 📁 Core Files
+## 🧠 Core Concept: Why Signal-Theoretic Neurons?
 
-* **`PbFw_Class_OOP.pb`** — The core base class / root foundation of the OOP system. It provides fundamental object lifecycle management, shared base methods, reference/memory handling, and standard conventions inherited by derived classes.
-* **`PbFw_Class_Template.pb`** — A ready-to-use **boilerplate template** for creating new classes. It demonstrates the exact structure required to define properties, private methods, constructors (`New`), destructors (`Free`), and interface mappings in a clean, standardized way.
+Classical Artificial Neural Networks (such as standard scalar MLPs) entangle signal energy, frequency, and spatial alignment inside unstructured scalar weights ($y = \sigma(W \cdot x + b)$). This leads to well-known bottlenecks like **Spectral Bias** (slow convergence on high-frequency patterns), loss of phase continuity across layers, and opaque black-box behavior.
 
-*(Note: Other files in this directory—such as `PbFw_Class_GadgetBase.pb` or `PbFw_Class_StringGadget.pb`—are experimental prototypes exploring how native PureBasic UI gadgets can be wrapped into object-oriented classes.)*
+This subsystem explores an alternative approach grounded in **RF engineering and wave physics**:
+* **Explicit Wave Parameterization (IQC):** Instead of scalar step functions, neurons act as tunable wave oscillators decoupling **Operating directly in complex space - **Inphase / Quadrature / Chirp (IQC).
+* **Fast Spectral Locking:** Because frequency drift and phase are explicit trainable parameters, networks lock onto periodic, high-frequency, and chirp-like signals in a fraction of the training cycles and parameters required by standard MLPs.
+* **Runtime Equalizer Interpretability:** Individual spectral channels can be inspected and adjusted live at runtime (e.g., scaling channel amplitudes without distorting phase geometry).
 
 ---
 
-## 🛠️ Key Design Principles
+## 📁 Modules Overview
 
-* **100% Native PureBasic:** Relies strictly on built-in `Interface`, `Structure`, and `Module` features—fully compatible with x86, x64, and the C-backend compiler.
-* **Clean Encapsulation:** Internal object state (`Structure`) and helper routines remain hidden inside the module, exposing only the defined `Interface` methods to the outside world.
-* **Copy-Paste Scaffolding:** Simply duplicate `PbFw_Class_Template.pb`, rename the module and interface, add your custom fields and methods, and your new class is ready to instantiate.
-* **AI-Ready Blueprint:** Feed `PbFw_Class_Template.pb` as context to an AI assistant and let it automatically generate complete, pattern-compliant classes with all required vTable mappings and boilerplate code.
+* **`PbFw_Module_AICore.pb`** — Shared mathematical primitives and core data structures for the AI proof-of-concept.
+* **`PbFw_Module_MLP.pb`** — Classical scalar **Multi-Layer Perceptron (MLP)** implementation used as a baseline reference for benchmarking convergence speed and parameter efficiency.
+* **`PbFw_Module_IQC.pb`** — Core implementation of **Inphase-Quadrature-Chirp (IQC)** signal-theoretic wave neurons (formerly AFPB).
+* **`PbfW_Module_IQCML.pb`** — Multi-layer architecture and training routines combining IQC wave neurons into deep spectral networks.
+
+---
+
+## 🛠️ Design Goals in PureBasic
+
+* **100% Native & Dependency-Free:** Pure PureBasic implementation with zero external ML libraries, Python runtimes, or C++ frameworks required.
+* **Fast CPU Execution:** Lightweight array/matrix math optimized for rapid prototyping and direct benchmark comparisons between scalar MLPs and IQC wave networks.
