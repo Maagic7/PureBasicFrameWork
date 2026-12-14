@@ -3,7 +3,9 @@
 This directory houses the **Automation Engineering & Industrial Physics** subsystem of the PureBasic Framework (`PbFw`). Built by practitioners out of real-world field necessity, it serves as an **engineering companion and verification toolkit for automation engineers** who design, commission, and program industrial control systems.
 
 ### Origin & Evolution
-For years, this codebase existed as a battle-tested but scattered collection of standalone procedures—written on the fly during commissioning and engineering projects whenever a quick calculation was needed. With the help of modern AI-assisted refactoring, these isolated snippets have now been **consolidated, standardized, and unified into a clean, modular architecture**, making years of accumulated field formulas easily accessible and immediately usable across projects.
+For years, this codebase existed as a scattered collection of standalone procedures. Often written quick-and-dirty on the fly during commissioning and engineering projects whenever a calculation was urgently needed. Some of these routines even date back to old **Visual Basic** tools or were extracted from **Excel calculation sheets**. 
+
+With the help of modern AI-assisted refactoring, these isolated legacy snippets have now been **consolidated, standardized, and unified into a clean, modular architecture**. Beyond just cleaning up the old code, AI was also used to **fill in missing gaps and expand the modules**, rounding out the collection into a complete, coherent, and immediately usable engineering toolkit.
 
 ### Why This Subframework Exists
 During system engineering and on-site commissioning, automation engineers rarely have every thermodynamic, hydraulic, or electrical formula memorized—yet they constantly need to validate process parameters, cross-check vendor specifications, and pre-calculate data for their control logic. Instead of relying blindly on third-party datasheets or spending hours digging through textbooks, this toolkit lets you **rapidly verify calculations, simulate operating points, and generate precomputed lookup tables** (e.g., refrigerant saturation curves or linearization tables for PLC blocks).
@@ -16,7 +18,7 @@ Unifying **Thermodynamics, Fluid Dynamics, HVAC/Clima, Refrigeration, Electrical
 
 The subframework is organized into specialized engineering domains that seamlessly interlock:
 
-### 🌡️ Thermodynamics, HVAC & Psychrometrics
+### 🌡️ Thermodynamics, HVAC
 * **`PbFw_Module_TD.pb` & `PbFw_Module_TD_Schlatter.pb`** — Core thermodynamic state calculations, enthalpy, entropy, and phase-change modeling.
 * **`PbFw_TheromDynamic_DataSection.pbi`** — Precompiled lookup tables for zero-overhead runtime performance.
 * **`PbFw_Module_AIR.pb` & `PbFw_Module_CLIMA.pb`** — Moist air properties, psychrometric calculations (dew point, relative/absolute humidity, wet-bulb temperature), and climate control logic.
