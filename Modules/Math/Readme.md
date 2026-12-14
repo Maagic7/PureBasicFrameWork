@@ -17,17 +17,6 @@ The subframework is organized into four logical layers:
 * **`PbFw_Module_LAYER.pb`** — CAD layer management, visibility states, color coding, and entity grouping.
 * **`PbFw_Module_ROUTf.pb` & `PbFw_Module_TRACKd.pb`** — 3D pipe/cable routing algorithms (`ROUTf`) and double-precision path/trajectory tracking (`TRACKd`) for kinematics, CNC toolpaths, or plant layout piping.
 
-### 🖥️ 3D Engine Integration
-* **`PbFw_Module_O3D.pb`** — Bridge module connecting CAD meshes and B-Rep shapes directly to **PureBasic's native OGRE 3D engine** for hardware-accelerated viewport rendering.
-
----
-
-## 🎯 Typical Engineering Use Cases
-
-* **STEP / IGES Inspection & Conversion:** Parse vendor STEP assemblies to extract bounding boxes, mounting points, or convert exact CAD solids into lightweight STL/OGRE meshes.
-* **Parametric Part & Piping Generation:** Programmatically generate 3D machine parts, ducts, or cable routing tracks (`ROUTf` / `TRACKd`) from engineering calculations.
-* **Custom 3D Viewers & Configurators:** Build standalone, zero-dependency 3D visualization tools using `O3D` and `Mesh3D` without requiring expensive CAD viewer licenses on the shop floor.
-
 ---
 
 ## 🛠️ Key Design Principles
