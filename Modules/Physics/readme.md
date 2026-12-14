@@ -12,6 +12,17 @@ During system engineering and on-site commissioning, automation engineers rarely
 
 Unifying **Thermodynamics, Fluid Dynamics, HVAC/Clima, Refrigeration, Electrical Engineering, Drive Systems, and Unit Conversions** in one cohesive library, this collection bridges the gap between physical process engineering and practical control system development.
 
+### Why PureBasic?
+For an automation engineer working on-site or in the office, **PureBasic** hits a unique sweet spot that few other languages match:
+
+* **Install and Run — That's It:** Even the PureBasic IDE itself is lightweight, fast, and completely self-contained. There are no gigabytes of SDKs, complex build toolchains, or package managers to configure—just install it (or run it directly from a USB drive) and start coding immediately.
+* **Instant "On-the-Fly" Execution:** Thanks to its ultra-fast compiler, PureBasic feels just like an interactive scripting tool. You can write or tweak a formula, hit compile, and see results in milliseconds—ideal for quick plausibility checks during commissioning.
+* **From Quick Script to Full Application:** Unlike pure scripting languages, PureBasic is a complete IDE for building real software. A calculation snippet written on the fly can effortlessly evolve into a standalone desktop utility with a native GUI, visualization, or file exporters.
+* **Zero Dependencies & Portable Executables:** Compiled programs are tiny, standalone native binaries with **zero external runtime dependencies** (no .NET, Java, or Python environment required). You can drop a compiled calculation tool onto any locked-down commissioning laptop and run it right away.
+* **Built-In Data & File Handling:** Native string manipulation, math libraries, and straightforward file I/O make it effortless to crunch numbers and export ready-to-import **CSV files, lookup arrays, or IEC 61131-3 / SCL source blocks** for your PLC.
+* **Readable, Engineering-Friendly Syntax:** Its clean, BASIC-style syntax keeps mathematical and physical formulas transparent and easy to audit - even years later or when migrating legacy Visual Basic and Excel logic.
+
+
 ---
 
 ## 📁 Subframework Architecture & Modules
