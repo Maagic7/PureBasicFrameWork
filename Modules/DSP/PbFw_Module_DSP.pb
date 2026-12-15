@@ -17,13 +17,14 @@
 ; AUTHOR   :  Stefan Maag
 ; COAUTHOR :  Google Gemini (free version with Browser frontend)
 ; DATE     :  2025/04/21
-; VERSION  :  0.52 untested Developer Version
+; VERSION  :  0.53 untested Developer Version
 ; COMPILER :  PureBasic 6.0 and higher
 ; OS       :  All
 ; LICENCE  :  MIT License see https://opensource.org/license/mit/
 ;             or \PbFramWork\MitLicence.txt
 ; ===========================================================================
 ;{ ChangeLog: 
+; 2026/12/15 S.Maag : added: Hilpert Transformation; Spectral AI & Feature Extraction
 ; 2026/11/16 S.Maag : added: FFT 2D Signal Conversions
 ; 2026/10/18 S.Maag : Addes Continous Interpolation and LFO Lo Frequency OSC
 ;                     addes split version vor FFT and IFFT using 2 Arrays for
@@ -229,8 +230,9 @@ DeclareModule DSP
   ; Combines magnitude of SrcMag with phase of SrcPhase on 1D split FFT arrays
   Declare.i CombineMagPhase1D_Split(Array SrcMagRe.d(1), Array SrcMagIm.d(1), Array SrcPhaseRe.d(1), Array SrcPhaseIm.d(1), Array DstRe.d(1), Array DstIm.d(1), N.i, Blend.d = 1.0)
 
-  ; ----------
-  ; 2D Fourier Transformation -> for Images ...
+  ; ----------------------------------------------------------------------
+  ;- 2D FFT for Images ...
+  ; ----------------------------------------------------------------------
   ; Performs a 2D forward Fast Fourier Transformation (In-Place, Radix-2).
   ; Width and Height must be powers of 2.
   Declare.i FFT2D_cmplx(Array Z.Complex::TComplex(2), Width.i, Height.i)
@@ -253,6 +255,25 @@ DeclareModule DSP
   ; Combines the magnitude of SourceMag with the phase of SourcePhase using split 2D arrays.
   ; Blend controls the phase interpolation (0.0 = SourceMag phase, 1.0 = SourcePhase phase).
   Declare.i CombineMagPhase2D_Split(Array SrcMagRe.d(2), Array SrcMagIm.d(2), Array SrcPhaseRe.d(2), Array SrcPhaseIm.d(2), Array DstRe.d(2), Array DstIm.d(2), Width.i, Height.i, Blend.d = 1.0)
+  
+  ; ----------------------------------------------------------------------
+  ;- Hilpert Transformation
+  ; ----------------------------------------------------------------------
+  
+  ; Computes the Analytic Signal via Hilbert Transform (N must be a power of 2).
+  ; OutReal() receives the original signal, OutImag() receives the 90-degree phase-shifted Hilbert signal.
+  Declare.i Hilbert_Split(Array InputSignal.d(1), Array OutReal.d(1), Array OutImag.d(1), N.i)
+  
+  ; Computes the Analytic Signal via Hilbert Transform (In-Place, N must be a power of 2).
+  ; Before calling, Z()\re holds the input signal and Z()\im should be 0.0.
+  ; After calling, Z()\re holds the original signal and Z()\im holds the 90-degree phase-shifted signal.
+  Declare.i Hilbert_cmplx(Array Z.Complex::TComplex(1), N.i)
+  
+  ; Computes the instantaneous amplitude (envelope) from an analytic signal (Split-Array version).
+  Declare.i GetHilbertEnvelope_Split(Array InputSignal.d(1), Array OutEnvelope.d(1), N.i)
+  
+  ; Computes the instantaneous amplitude (envelope) from a complex analytic signal.
+  Declare.i GetHilbertEnvelope_cmplx(Array Z.Complex::TComplex(1), Array OutEnvelope.d(1), N.i)
 
   ; ----------------------------------------------------------------------
   ;- Digital Filters
@@ -579,6 +600,49 @@ DeclareModule DSP
   ; OscPhase() must be an array of at least MaxHarmonics + 1 elements for continuous phase tracking.
   Declare.d Synth_FormantHarmonics(BasePitchHz.d, SampleRate.d, *Formants.TFormantParams, Array OscPhase.d(1), MaxHarmonics.i = 24)
   
+  ; ----------------------------------------------------------------------
+  ;- Spectral AI & Feature Extraction
+  ; ----------------------------------------------------------------------
+  ; CEPSTRUM, DCT, MEL-FILTERBANK, MFCC
+  
+  ; Computes the real Power Cepstrum via IFFT(Log(|FFT(x)|^2 + eps)).
+  ; Ideal for detecting periodic spectral structures, harmonics, and echoes.
+  Declare.i PowerCepstrum_Split(Array InputSignal.d(1), Array OutCepstrum.d(1), N.i)
+  
+  ; Computes the Discrete Cosine Transform (DCT-II, orthogonalized) of a 1D array.
+  Declare.i DCT_II(Array InputData.d(1), Array OutDCT.d(1), N.i)
+  
+  ; Computes Mel-Frequency Cepstral Coefficients (MFCC) from a magnitude spectrum.
+  ; MagSpectrum() should contain N_FFT/2 + 1 linear magnitude bins (0 .. Nyquist).
+  Declare.i ComputeMFCC(Array MagSpectrum.d(1), Array OutMFCC.d(1), N_FFT.i, SampleRate.d, NumMelBands.i = 26, NumCoeffs.i = 13, MinFreq.d = 0.0, MaxFreq.d = 0.0)
+  
+  ; Holds the core spectral shape descriptors extracted from a magnitude spectrum.
+  Structure TSpectralDescriptors
+    Centroid.d   ; Center of mass of the spectrum in Hz ("brightness")
+    Bandwidth.d  ; Weighted standard deviation around the centroid in Hz ("spread")
+    Rolloff.d    ; Frequency in Hz below which RolloffPercent (e.g. 85%) of total energy lies
+    Flatness.d   ; Wiener entropy [0.0 .. 1.0] (0 = pure tone, 1 = white noise)
+  EndStructure
+  
+  ; Computes Spectral Centroid, Bandwidth, Rolloff, and Flatness from a linear magnitude spectrum.
+  ; MagSpectrum() must contain N_FFT/2 + 1 linear magnitude bins (0 .. Nyquist).
+  Declare.i ComputeSpectralDescriptors(Array MagSpectrum.d(1), *OutDesc.TSpectralDescriptors, N_FFT.i, SampleRate.d, RolloffPercent.d = 0.85)
+  
+  ; Computes temporal derivatives (Delta features) across a 2D sequence of feature frames.
+  ; Features() must be indexed as Features(FrameIndex, CoeffIndex).
+  ; Call a second time on OutDelta() to obtain Delta-Delta (acceleration) features.
+  Declare.i ComputeDeltaFeatures(Array Features.d(2), Array OutDelta.d(2), NumFrames.i, NumCoeffs.i, WindowWidth.i = 2)
+  
+  ; Applies Cepstral Mean and Variance Normalization (CMVN / Z-Score) in-place
+  ; across the time axis for each feature coefficient independently.
+  ; Features() must be indexed as Features(FrameIndex, CoeffIndex).
+  Declare.i NormalizeFeatures_CMVN(Array Features.d(2), NumFrames.i, NumCoeffs.i, NormalizeVariance.i = #True)
+  
+  ; Processes an entire 1D audio buffer via overlapping STFT frames and extracts
+  ; a 2D MFCC feature matrix [0..NumFrames-1, 0..NumCoeffs-1].
+  ; Returns the number of extracted frames (> 0) on success, or 0 on error.
+  Declare.i ExtractMFCCMatrix_STFT(Array AudioSignal.d(1), NumSamples.i, SampleRate.d, Array OutMFCCMatrix.d(2), WindowSize.i = 512, HopSize.i = 256, NumMelBands.i = 26, NumCoeffs.i = 13, ApplyHanning.i = #True)
+
 EndDeclareModule
 
 Module DSP
@@ -590,6 +654,11 @@ Module DSP
   ; STRUCTURES and CONSTANTS
   ; ----------------------------------------------------------------------  
   
+  ; Returns #True if _n is a valid FFT block size (power of 2 and > 2), otherwise #False.
+  Macro mac_IsPowerOf2(_n)
+    Bool((_n) > 2 And ((_n) & ((_n) - 1)) = 0)
+  EndMacro
+
   ; Zeroth-order modified Bessel function of the first kind I0(x)
   ; Uses a highly efficient Taylor series expansion for numerical stability.
   Procedure.d _BesselI0(x.d)
@@ -607,6 +676,15 @@ Module DSP
     ProcedureReturn sum
   EndProcedure
   
+  ; ============================================================================
+  ; NAME: Normalize
+  ; DESC: Normalizes a 1D audio sample buffer in-place so that its maximum
+  ; DESC: absolute amplitude scales to the specified TargetPeak level.
+  ; VAR(Buffer.d(1)) : Input/output array of audio samples (In-Place)
+  ; VAR(NumSamples.i) : Number of samples in the buffer to process
+  ; VAR(TargetPeak.d) : Desired peak amplitude level (default: 0.95)
+  ; RET.d : Applied gain/scaling factor (or 0.0 if buffer is silent/invalid)
+  ; ============================================================================
   Procedure.d Normalize(Array Buffer.d(1), NumSamples.i, TargetPeak.d = 0.95)
     Protected i.i, maxVal.d = 0.0, absVal.d, scale.d
     If NumSamples <= 0 : ProcedureReturn 0.0 : EndIf
@@ -625,6 +703,13 @@ Module DSP
     ProcedureReturn maxVal
   EndProcedure
 
+  ; ============================================================================
+  ; NAME: FilterWindowType
+  ; DESC: Populates an array with metadata (IDs, names, descriptions) of all
+  ; DESC: supported DSP windowing functions (e.g., Hanning, Hamming, Blackman).
+  ; VAR(outWinType.TFilterWindowData(1)) : Output array resized and filled with window metadata
+  ; RET.i : Number of available window types populated in outWinType()
+  ; ============================================================================
   Procedure.i FilterWindowType(Array outWinType.TFilterWindowData(1))
     Protected.i I
     
@@ -710,16 +795,17 @@ Module DSP
     Data.d 0.5, -1.0, -1.0
   EndDataSection
     
-  ; -----------------------------------------------------------------------------------
-  ; Applies a DSP window function to a signal block to eliminate spectral leakage.
-  ; Used for shaping FFT inputs or designing FIR filter coefficients.
-  ;
-  ; Signal():  The 1D audio or data array to be windowed (Processed In-Place).
-  ; Length:    Number of active samples in the block.
-  ; WindowType: The chosen mathematical shape (#Window_Hanning, #Window_Kaiser, etc.)
-  ; -----------------------------------------------------------------------------------
- 
-  Procedure ApplyFilterWindow(Array Z.Complex::TComplex(1), N.i, FiltWinType.i, Parameter.d = 0.0)
+  ; ============================================================================
+  ; NAME: ApplyFilterWindow
+  ; DESC: Applies a DSP windowing function in-place to a complex signal block
+  ; DESC: to reduce spectral leakage prior to FFT processing.
+  ; VAR(Z.Complex::TComplex(1)) : Complex data array to be windowed (In-Place)
+  ; VAR(N.i) : Number of active samples in the block
+  ; VAR(FiltWinType.i) : Window function ID (#FilterWindow_Hanning, #FilterWindow_Kaiser, etc.)
+  ; VAR(Parameter.d) : Optional shape parameter for parametric windows (e.g., Kaiser beta, default: 0.0)
+  ; RET : None (Void)
+  ; ============================================================================
+   Procedure ApplyFilterWindow(Array Z.Complex::TComplex(1), N.i, FiltWinType.i, Parameter.d = 0.0)
     Protected.i I
     Protected.d term, alpha, beta, bessel_denom, k_term
     
@@ -913,7 +999,15 @@ Module DSP
   ; FiltWinType:  The ID from eFiltWinType (#FiltWinType_Hamming, etc.)
   ; Parameter:   The active configuration value (PCor) for parametric windows
 
-  Procedure FFT_Radix2_cmplx(Array Z.Complex::TComplex(1), N)
+  ; ============================================================================
+  ; NAME: FFT_Radix2_cmplx
+  ; DESC: Computes the 1D Forward Fast Fourier Transform (Cooley-Tukey Radix-2,
+  ; DESC: Decimation-In-Time) in-place on a complex array, scaled by 1/N.
+  ; VAR(Z.Complex::TComplex(1)) : Complex time-domain input / frequency-domain output (In-Place)
+  ; VAR(N) : Number of samples (must be > 2 and a power of 2)
+  ; RET : None (Void)
+  ; ============================================================================
+   Procedure FFT_Radix2_cmplx(Array Z.Complex::TComplex(1), N)
     Protected.i I, J, k, bits, stepSize, halfStep
     Protected.d phi, t_re, t_im, c_re, c_im
     Protected.i idx1, idx2
@@ -975,11 +1069,17 @@ Module DSP
     Next
   EndProcedure
   
-  ; ----------------------------------------------------------------------
-  ; Computes the forward Fast Fourier Transform using split-complex arrays.
-  ; Tailored for separate Real and Imaginary paths to avoid AoS copying overhead.
-  ; ----------------------------------------------------------------------
-  Procedure FFT_Radix2_Split(Array Real.d(1), Array Imag.d(1), N)
+  ; ============================================================================
+  ; NAME: FFT_Radix2_Split
+  ; DESC: Computes the 1D Forward Fast Fourier Transform (Cooley-Tukey Radix-2)
+  ; DESC: in-place using separate Real and Imaginary arrays to avoid AoS
+  ; DESC: structure copying overhead, scaled by 1/N.
+  ; VAR(Real.d(1)) : Real part array (time-domain input / frequency-domain output, In-Place)
+  ; VAR(Imag.d(1)) : Imaginary part array (time-domain input / frequency-domain output, In-Place)
+  ; VAR(N) : Number of samples (must be > 2 and a power of 2)
+  ; RET : None (Void)
+  ; ============================================================================
+   Procedure FFT_Radix2_Split(Array Real.d(1), Array Imag.d(1), N)
     Protected.i I, J, k, bits, stepSize, halfStep
     Protected.d phi, t_re, t_im, c_re, c_im
     Protected.i idx1, idx2
@@ -1044,6 +1144,15 @@ Module DSP
   ; ----------------------------------------------------------------------
   ; Inverse FFT
   ; ----------------------------------------------------------------------
+  
+  ; ============================================================================
+  ; NAME: IFFT_Radix2_cmplx
+  ; DESC: Computes the 1D Inverse Fast Fourier Transform (Cooley-Tukey Radix-2)
+  ; DESC: in-place on a complex array (unscaled, matching 1/N scaled forward FFT).
+  ; VAR(Z.Complex::TComplex(1)) : Complex frequency-domain input / time-domain output (In-Place)
+  ; VAR(N) : Number of samples (must be > 2 and a power of 2)
+  ; RET : None (Void)
+  ; ============================================================================
   Procedure IFFT_Radix2_cmplx(Array Z.Complex::TComplex(1), N)
     Protected.i I, J, k, bits, stepSize, halfStep
     Protected.d phi, t_re, t_im, c_re, c_im
@@ -1101,11 +1210,16 @@ Module DSP
     ; already took care of the 1/N scaling.
   EndProcedure
   
-  ; -----------------------------------------------------------------------------------
-  ; Computes the inverse Fast Fourier Transform using split-complex arrays.
-  ; Synthesizes time-domain data directly into the independent Real and Imag arrays.
-  ; Note: No amplitude scaling (1/N) is performed here, as the forward FFT handles it.
-  ; -----------------------------------------------------------------------------------
+  ; ============================================================================
+  ; NAME: IFFT_Radix2_Split
+  ; DESC: Computes the 1D Inverse Fast Fourier Transform (Cooley-Tukey Radix-2)
+  ; DESC: in-place using separate Real and Imaginary arrays. Unscaled, as
+  ; DESC: the 1/N normalization is handled by the forward FFT_Radix2_Split.
+  ; VAR(Real.d(1)) : Real part array (frequency-domain input / time-domain output, In-Place)
+  ; VAR(Imag.d(1)) : Imaginary part array (frequency-domain input / time-domain output, In-Place)
+  ; VAR(N) : Number of samples (must be > 2 and a power of 2)
+  ; RET : None (Void)
+  ; ============================================================================
   Procedure IFFT_Radix2_Split(Array Real.d(1), Array Imag.d(1), N)
     Protected.i I, J, k, bits, stepSize, halfStep
     Protected.d phi, t_re, t_im, c_re, c_im
@@ -1230,16 +1344,20 @@ Module DSP
     ProcedureReturn totalFrames
   EndProcedure
   
-  ; Performs a Short-Time Fourier Transformation (STFT) on a 1D input signal.
-  ; InputSignal():  The raw input audio data (Time domain, mono)
-  ; SignalLength:  Total number of samples in the input signal
-  ; WindowSize:    The size of the FFT window (e.g., 1024, 2048 - must be power of 2)
-  ; HopSize:       The step size between frames (e.g., WindowSize / 4 for 75% overlap)
-  ; FiltWinType:    The window function ID to use for ApplyFilterWindow()
-  ; WindowParam:   Optional parameter for parametric windows (like Kaiser/Gauss)
-  ; OutputMag():   1D Output array containing the flat 2D magnitude spectrum.
-  ;                Layout: [Frame 0 (halfN elements), Frame 1 (halfN elements), ...]
-  ; Returns:       The total number of generated time frames.
+  ; ============================================================================
+  ; NAME: STFT
+  ; DESC: Performs a Short-Time Fourier Transform (STFT) on a 1D mono input
+  ; DESC: signal using overlapping windowed FFT frames, outputting a flattened
+  ; DESC: 2D magnitude spectrum [Frame 0 (halfN), Frame 1 (halfN), ...].
+  ; VAR(InputSignal.d(1)) : Raw input audio data array (time domain, mono)
+  ; VAR(SignalLength.i) : Total number of samples in the input signal
+  ; VAR(WindowSize.i) : FFT window size in samples (must be > 2 and power of 2, e.g., 1024)
+  ; VAR(HopSize.i) : Step size between consecutive frames in samples (e.g., WindowSize / 4)
+  ; VAR(FiltWinType.i) : Window function ID passed to ApplyFilterWindow()
+  ; VAR(WindowParam.d) : Optional shape parameter for parametric windows (e.g., Kaiser/Gauss)
+  ; VAR(OutputMag.d(1)) : Output 1D array receiving flattened frame magnitudes
+  ; RET.i : Total number of generated time frames (or 0 on invalid parameters)
+  ; ============================================================================
   Procedure.i STFT(Array InputSignal.d(1), SignalLength.i, WindowSize.i, HopSize.i, FiltWinType.i, WindowParam.d, Array OutputMag.d(1))
     Protected.i I, sampleIdx, frameIdx, totalFrames
     Protected.i halfN = WindowSize / 2
@@ -1299,13 +1417,18 @@ Module DSP
     ProcedureReturn totalFrames
   EndProcedure
   
-  ; Calculates the magnitude spectrum from the complex FFT data.
-  ; Z():          The complex data array after FFT
-  ; N:            The full FFT size (Must match the size used in FFT)
-  ; Mag():        The output array for the magnitude values. 
-  ;               It will automatically be resized to N/2 (Nyquist frequency)
-  ; AsDecibels:   If #True, converts the values to log-scale (dB)
-  ; RefLevel:     Reference level for 0 dB calculation (commonly 1.0)
+  ; ============================================================================
+  ; NAME: GetMagnitudeSpectrum
+  ; DESC: Calculates the single-sided magnitude spectrum (0 to Nyquist, N/2 bins)
+  ; DESC: from complex FFT frequency-domain data, optionally converting to
+  ; DESC: decibels (dB). Automatically resizes the output array Mag().
+  ; VAR(Z.Complex::TComplex(1)) : Complex frequency-domain array after FFT
+  ; VAR(N.i) : Full FFT size (must match the size used in FFT)
+  ; VAR(Mag.d(1)) : Output array automatically resized to N/2 receiving magnitude values
+  ; VAR(AsDecibels.i) : #True to convert magnitudes to logarithmic dB scale (default: #False)
+  ; VAR(RefLevel.d) : Reference amplitude level for 0 dB calculation (default: 1.0)
+  ; RET : None (Void)
+  ; ============================================================================
   Procedure GetMagnitudeSpectrum(Array Z.Complex::TComplex(1), N.i, Array Mag.d(1), AsDecibels.i = #False, RefLevel.d = 1.0)
     Protected.i I, halfN
     Protected.d real, imag, magnitude
@@ -1353,6 +1476,21 @@ Module DSP
     EndIf
   EndProcedure
   
+  ; ============================================================================
+  ; NAME: CombineMagPhase1D_Split
+  ; DESC: Combines the spectral magnitude from a primary 1D split-complex FFT
+  ; DESC: spectrum with the phase from a secondary spectrum (cross-synthesis /
+  ; DESC: vocoding), blended smoothly by the factor Blend.
+  ; VAR(SrcMagRe.d(1)) : Real part of the magnitude-source spectrum
+  ; VAR(SrcMagIm.d(1)) : Imaginary part of the magnitude-source spectrum
+  ; VAR(SrcPhaseRe.d(1)) : Real part of the phase-source spectrum
+  ; VAR(SrcPhaseIm.d(1)) : Imaginary part of the phase-source spectrum
+  ; VAR(DstRe.d(1)) : Output array receiving the combined Real part
+  ; VAR(DstIm.d(1)) : Output array receiving the combined Imaginary part
+  ; VAR(N.i) : Number of frequency bins to process
+  ; VAR(Blend.d) : Phase blend factor (0.0 = original SrcMag phase, 1.0 = full SrcPhase, default: 1.0)
+  ; RET.i : #True on success, #False on invalid parameters
+  ; ============================================================================
   Procedure.i CombineMagPhase1D_Split(Array SrcMagRe.d(1), Array SrcMagIm.d(1), Array SrcPhaseRe.d(1), Array SrcPhaseIm.d(1), Array DstRe.d(1), Array DstIm.d(1), N.i, Blend.d = 1.0)
     Protected i.i, magA.d, phaseA.d, phaseB.d, finalPhase.d
     If N <= 0 : ProcedureReturn #False : EndIf
@@ -1377,7 +1515,7 @@ Module DSP
   EndProcedure
 
   ;- ----------------------------------------------------------------------
-  ;- FFT 2D (Images)
+  ;- 2D FFT for Images ...
   ;- ----------------------------------------------------------------------
   
   ; ==========================================================================
@@ -1424,7 +1562,17 @@ Module DSP
   ;   5. Write result back to image via IMG::Signal2DToImage()
   ; ==========================================================================
 
-  ; Internal helper For 2D forward (Direction = 1) And inverse (Direction = -1) FFT.
+  ; ============================================================================
+  ; NAME: Internal_FFT2D_cmplx
+  ; DESC: Internal row-column helper routine for computing the 2D Forward
+  ; DESC: (Direction = 1) and Inverse (Direction = -1) Fast Fourier Transform
+  ; DESC: in-place on a 2D complex matrix.
+  ; VAR(Z.Complex::TComplex(2)) : 2D complex matrix [0..Width-1, 0..Height-1] (In-Place)
+  ; VAR(Width.i) : Matrix width in elements (must be > 2 and a power of 2)
+  ; VAR(Height.i) : Matrix height in elements (must be > 2 and a power of 2)
+  ; VAR(Direction.i) : Transform direction (1 = Forward FFT, -1 = Inverse IFFT)
+  ; RET.i : #True on success, #False on invalid dimensions or direction
+  ; ============================================================================
   Procedure.i Internal_FFT2D_cmplx(Array Z.Complex::TComplex(2), Width.i, Height.i, Direction.i)
     Protected x.i, y.i
     Protected Dim Row.Complex::TComplex(Width - 1)
@@ -1467,7 +1615,15 @@ Module DSP
     ProcedureReturn #True
   EndProcedure
 
-  ; Performs a 2D forward Fast Fourier Transformation (In-Place, Radix-2).
+  ; ============================================================================
+  ; NAME: FFT2D_cmplx
+  ; DESC: Computes the 2D Forward Fast Fourier Transform (Radix-2) in-place on
+  ; DESC: a 2D complex matrix (e.g., for frequency-domain image processing).
+  ; VAR(Z.Complex::TComplex(2)) : 2D complex matrix [0..Width-1, 0..Height-1] (In-Place)
+  ; VAR(Width.i) : Matrix width in elements (must be > 2 and a power of 2)
+  ; VAR(Height.i) : Matrix height in elements (must be > 2 and a power of 2)
+  ; RET.i : #True on success, #False on invalid dimensions
+  ; ============================================================================
   Procedure.i FFT2D_cmplx(Array Z.Complex::TComplex(2), Width.i, Height.i)
     ProcedureReturn Internal_FFT2D_cmplx(Z(), Width, Height, 1)
   EndProcedure
@@ -1477,7 +1633,15 @@ Module DSP
     ProcedureReturn Internal_FFT2D_cmplx(Z(), Width, Height, -1)
   EndProcedure
 
-  ; Combines the magnitude spectrum of SourceMag with the phase spectrum of SourcePhase.
+  ; ============================================================================
+  ; NAME: IFFT2D_cmplx
+  ; DESC: Computes the 2D Inverse Fast Fourier Transform (Radix-2) in-place on
+  ; DESC: a 2D complex matrix, reconstructing spatial-domain image data.
+  ; VAR(Z.Complex::TComplex(2)) : 2D complex matrix [0..Width-1, 0..Height-1] (In-Place)
+  ; VAR(Width.i) : Matrix width in elements (must be > 2 and a power of 2)
+  ; VAR(Height.i) : Matrix height in elements (must be > 2 and a power of 2)
+  ; RET.i : #True on success, #False on invalid dimensions
+  ; ============================================================================
   Procedure.i CombineMagPhase2D(Array SourceMag.Complex::TComplex(2), Array SourcePhase.Complex::TComplex(2), Array Dest.Complex::TComplex(2), Width.i, Height.i, Blend.d = 1.0)
     Protected x.i, y.i
     Protected MagA.d, PhaseA.d, PhaseB.d, FinalPhase.d
@@ -1508,7 +1672,18 @@ Module DSP
     ProcedureReturn #True
   EndProcedure
   
-    ; Internal helper for 2D forward (Direction = 1) and inverse (Direction = -1) Split-FFT.
+  ; ============================================================================
+  ; NAME: Internal_FFT2D_Split
+  ; DESC: Internal row-column helper routine for computing the 2D Forward
+  ; DESC: (Direction = 1) and Inverse (Direction = -1) Fast Fourier Transform
+  ; DESC: in-place using separate Real and Imaginary 2D matrices.
+  ; VAR(Real.d(2)) : 2D real part matrix [0..Width-1, 0..Height-1] (In-Place)
+  ; VAR(Imag.d(2)) : 2D imaginary part matrix [0..Width-1, 0..Height-1] (In-Place)
+  ; VAR(Width.i) : Matrix width in elements (must be > 2 and a power of 2)
+  ; VAR(Height.i) : Matrix height in elements (must be > 2 and a power of 2)
+  ; VAR(Direction.i) : Transform direction (1 = Forward FFT, -1 = Inverse IFFT)
+  ; RET.i : #True on success, #False on invalid dimensions or direction
+  ; ============================================================================
   Procedure.i Internal_FFT2D_Split(Array Real.d(2), Array Imag.d(2), Width.i, Height.i, Direction.i)
     Protected x.i, y.i
     Protected Dim RowRe.d(Width - 1)
@@ -1557,17 +1732,52 @@ Module DSP
     ProcedureReturn #True
   EndProcedure
 
-  ; Performs a 2D forward Fast Fourier Transformation (In-Place, Radix-2) on split arrays.
+  ; ============================================================================
+  ; NAME: FFT2D_Split
+  ; DESC: Computes the 2D Forward Fast Fourier Transform (Radix-2) in-place on
+  ; DESC: separate Real and Imaginary 2D matrices (e.g., for frequency-domain
+  ; DESC: image processing without AoS structure overhead).
+  ; VAR(Real.d(2)) : 2D real part matrix [0..Width-1, 0..Height-1] (In-Place)
+  ; VAR(Imag.d(2)) : 2D imaginary part matrix [0..Width-1, 0..Height-1] (In-Place)
+  ; VAR(Width.i) : Matrix width in elements (must be > 2 and a power of 2)
+  ; VAR(Height.i) : Matrix height in elements (must be > 2 and a power of 2)
+  ; RET.i : #True on success, #False on invalid dimensions
+  ; ============================================================================
   Procedure.i FFT2D_Split(Array Real.d(2), Array Imag.d(2), Width.i, Height.i)
     ProcedureReturn Internal_FFT2D_Split(Real(), Imag(), Width, Height, 1)
   EndProcedure
 
-  ; Performs a 2D inverse Fast Fourier Transformation (In-Place, Radix-2) on split arrays.
+  ; ============================================================================
+  ; NAME: IFFT2D_Split
+  ; DESC: Computes the 2D Inverse Fast Fourier Transform (Radix-2) in-place on
+  ; DESC: separate Real and Imaginary 2D matrices, reconstructing spatial-domain
+  ; DESC: image data without AoS structure overhead.
+  ; VAR(Real.d(2)) : 2D real part matrix [0..Width-1, 0..Height-1] (In-Place)
+  ; VAR(Imag.d(2)) : 2D imaginary part matrix [0..Width-1, 0..Height-1] (In-Place)
+  ; VAR(Width.i) : Matrix width in elements (must be > 2 and a power of 2)
+  ; VAR(Height.i) : Matrix height in elements (must be > 2 and a power of 2)
+  ; RET.i : #True on success, #False on invalid dimensions
+  ; ============================================================================
   Procedure.i IFFT2D_Split(Array Real.d(2), Array Imag.d(2), Width.i, Height.i)
     ProcedureReturn Internal_FFT2D_Split(Real(), Imag(), Width, Height, -1)
   EndProcedure
 
-  ; Combines the magnitude spectrum of SourceMag with the phase spectrum of SourcePhase (Split Arrays).
+  ; ============================================================================
+  ; NAME: CombineMagPhase2D_Split
+  ; DESC: Combines the 2D spectral magnitude from a primary split-complex FFT
+  ; DESC: spectrum with the 2D phase from a secondary spectrum (image cross-
+  ; DESC: synthesis / phase-swapping), blended smoothly by the factor Blend.
+  ; VAR(SrcMagRe.d(2)) : 2D Real part matrix of the magnitude-source spectrum
+  ; VAR(SrcMagIm.d(2)) : 2D Imaginary part matrix of the magnitude-source spectrum
+  ; VAR(SrcPhaseRe.d(2)) : 2D Real part matrix of the phase-source spectrum
+  ; VAR(SrcPhaseIm.d(2)) : 2D Imaginary part matrix of the phase-source spectrum
+  ; VAR(DstRe.d(2)) : Output 2D matrix receiving the combined Real part
+  ; VAR(DstIm.d(2)) : Output 2D matrix receiving the combined Imaginary part
+  ; VAR(Width.i) : Matrix width in frequency bins
+  ; VAR(Height.i) : Matrix height in frequency bins
+  ; VAR(Blend.d) : Phase blend factor (0.0 = original SrcMag phase, 1.0 = full SrcPhase, default: 1.0)
+  ; RET.i : #True on success, #False on invalid dimensions
+  ; ============================================================================
   Procedure.i CombineMagPhase2D_Split(Array SrcMagRe.d(2), Array SrcMagIm.d(2), Array SrcPhaseRe.d(2), Array SrcPhaseIm.d(2), Array DstRe.d(2), Array DstIm.d(2), Width.i, Height.i, Blend.d = 1.0)
     Protected x.i, y.i
     Protected MagA.d, PhaseA.d, PhaseB.d, FinalPhase.d
@@ -1597,16 +1807,209 @@ Module DSP
 
     ProcedureReturn #True
   EndProcedure
+  
+  ;- ----------------------------------------------------------------------
+  ;- Hilpert Transformation
+  ;- ----------------------------------------------------------------------
+  
+  ; ============================================================================
+  ; HILBERT TRANSFORM & ANALYTIC SIGNAL
+  ; ============================================================================
+  ; What is the Hilbert Transform?
+  ;   The Hilbert transform is a linear operator that shifts the phase of every
+  ;   positive frequency component of a real-valued signal by -90 degrees (-pi/2)
+  ;   and every negative frequency component by +90 degrees (+pi/2), without
+  ;   changing the amplitudes.
+  ;
+  ;   Combining the original real signal x(t) as the real part and its Hilbert
+  ;   transform H{x(t)} as the imaginary part forms the complex "Analytic Signal":
+  ;     z(t) = x(t) + j * H{x(t)}
+  ;
+  ; Implementation Note:
+  ;   In this module, the analytic signal is computed efficiently via FFT/IFFT
+  ;   by zeroing out negative frequencies (bins N/2+1 .. N-1) and doubling the
+  ;   positive frequencies (bins 1 .. N/2-1), leaving DC (0) and Nyquist (N/2)
+  ;   unchanged.
+  ;
+  ; Common DSP Applications:
+  ;   - Envelope Detection: Extracting the instantaneous amplitude (AM demodulation)
+  ;     via A(t) = Sqr(Re(t)^2 + Im(t)^2).
+  ;   - Instantaneous Phase & Frequency: Tracking rapid frequency changes (FM
+  ;     demodulation, chirp analysis) from the phase angle ATan2(Re(t), Im(t)).
+  ;   - Single-Sideband (SSB) Modulation: Shifting signal spectra without creating
+  ;     mirrored image frequencies.
+  ;   - Quadrature Signal Generation: Creating I/Q data pairs from real sensor
+  ;     or audio streams.
+  ; ============================================================================
+  
+  ; ============================================================================
+  ; NAME: Hilbert_Split
+  ; DESC: Computes the Analytic Signal via Hilbert Transform using split arrays.
+  ; DESC: OutReal() receives the original signal, OutImag() receives the
+  ; DESC: 90-degree phase-shifted Hilbert signal.
+  ; VAR(InputSignal.d(1)) : Raw input signal array (time domain, real values)
+  ; VAR(OutReal.d(1)) : Output array receiving the real part (original signal)
+  ; VAR(OutImag.d(1)) : Output array receiving the imaginary part (90 deg shifted)
+  ; VAR(N.i) : Number of samples (must be a power of 2, > 2)
+  ; RET.i : #True on success, #False if N is invalid
+  ; ============================================================================
+  Procedure.i Hilbert_Split(Array InputSignal.d(1), Array OutReal.d(1), Array OutImag.d(1), N.i)
+    Protected i.i, halfN.i
+  
+    ; Saftey Check: N > 2 And N = 2^x
+    If Not mac_IsPowerOf2(N)
+      ProcedureReturn #False
+    EndIf
+  
+    halfN = N / 2
+  
+    ; Ziel-Arrays auf passende Größe bringen
+    Dim OutReal(N - 1)
+    Dim OutImag(N - 1)
+  
+    ; 1. Eingangssignal in Realteil kopieren, Imaginärteil mit 0 initialisieren
+    For i = 0 To N - 1
+      OutReal(i) = InputSignal(i)
+      OutImag(i) = 0.0
+    Next
+  
+    ; 2. Vorwärts-FFT ausführen (deine Modul-Funktion skaliert bereits automatisch mit 1/N)
+    FFT_Radix2_Split(OutReal(), OutImag(), N)
+  
+    ; 3. Spektrum für das analytische Signal anpassen:
+    ;    - Bin 0 (DC) und Bin N/2 (Nyquist) bleiben unverändert (Faktor 1)
+    ;    - Positive Frequenzen (1 bis N/2 - 1) verdoppeln
+    For i = 1 To halfN - 1
+      OutReal(i) * 2.0
+      OutImag(i) * 2.0
+    Next
+  
+    ;    - Negative Frequenzen (N/2 + 1 bis N - 1) auf 0 setzen
+    For i = halfN + 1 To N - 1
+      OutReal(i) = 0.0
+      OutImag(i) = 0.0
+    Next
+  
+    ; 4. Rückwärts-FFT ausführen (ohne 1/N Skalierung, passt exakt zu deiner FFT_Radix2_Split)
+    IFFT_Radix2_Split(OutReal(), OutImag(), N)
+  
+    ProcedureReturn #True
+  EndProcedure
+  
+  ; ============================================================================
+  ; NAME: Hilbert_cmplx
+  ; DESC: Computes the Analytic Signal via Hilbert Transform (In-Place) on a
+  ; DESC: complex array. Input signal is expected in Z()\re (with Z()\im = 0).
+  ; DESC: On return, Z()\re holds the original signal and Z()\im holds the
+  ; DESC: 90-degree phase-shifted Hilbert signal.
+  ; VAR(Z.Complex::TComplex(1)) : Complex data array (In-Place, size >= N)
+  ; VAR(N.i) : Number of samples (must be a power of 2, > 2)
+  ; RET.i : #True on success, #False if N is invalid
+  ; ============================================================================
+  Procedure.i Hilbert_cmplx(Array Z.Complex::TComplex(1), N.i)
+    Protected i.i, halfN.i
+  
+   ; Saftey Check: N > 2 And N = 2^x
+    If Not mac_IsPowerOf2(N)
+      ProcedureReturn #False
+    EndIf
+  
+    halfN = N / 2
+  
+    ; 1. Imaginärteil sicherheitshalber auf 0.0 setzen, falls noch alte Daten im Array stehen
+    For i = 0 To N - 1
+      Z(i)\im = 0.0
+    Next
+  
+    ; 2. Vorwärts-FFT ausführen (deine Modul-Funktion skaliert bereits automatisch mit 1/N)
+    FFT_Radix2_cmplx(Z(), N)
+  
+    ; 3. Spektrum für das analytische Signal anpassen:
+    ;    - Bin 0 (DC) und Bin N/2 (Nyquist) bleiben unverändert (Faktor 1)
+    ;    - Positive Frequenzen (1 bis N/2 - 1) verdoppeln
+    For i = 1 To halfN - 1
+      Z(i)\re * 2.0
+      Z(i)\im * 2.0
+    Next
+  
+    ;    - Negative Frequenzen (N/2 + 1 bis N - 1) auf 0 setzen
+    For i = halfN + 1 To N - 1
+      Z(i)\re = 0.0
+      Z(i)\im = 0.0
+    Next
+  
+    ; 4. Rückwärts-FFT ausführen (ohne 1/N Skalierung, passt exakt zu deiner FFT_Radix2_cmplx)
+    IFFT_Radix2_cmplx(Z(), N)
+  
+    ProcedureReturn #True
+  EndProcedure
+  
+  ; ============================================================================
+  ; NAME: GetHilbertEnvelope_Split
+  ; DESC: Computes the instantaneous amplitude (envelope) of a real-valued
+  ; DESC: time-domain signal via Hilbert Transform.
+  ; VAR(InputSignal.d(1)) : Raw input signal array (time domain, real values)
+  ; VAR(OutEnvelope.d(1)) : Output array receiving the amplitude envelope
+  ; VAR(N.i) : Number of samples (must be a power of 2, > 2)
+  ; RET.i : #True on success, #False if N is invalid
+  ; ============================================================================
+  Procedure.i GetHilbertEnvelope_Split(Array InputSignal.d(1), Array OutEnvelope.d(1), N.i)
+    Protected i.i
+    Protected Dim TempRe.d(0)
+    Protected Dim TempIm.d(0)
+  
+    If Not Hilbert_Split(InputSignal(), TempRe(), TempIm(), N)
+      ProcedureReturn #False
+    EndIf
+  
+    Dim OutEnvelope(N - 1)
+  
+    For i = 0 To N - 1
+      OutEnvelope(i) = Sqr(TempRe(i) * TempRe(i) + TempIm(i) * TempIm(i))
+    Next
+  
+    ProcedureReturn #True
+  EndProcedure
+  
+  ; ============================================================================
+  ; NAME: GetHilbertEnvelope_cmplx
+  ; DESC: Computes the instantaneous amplitude (envelope) from an already
+  ; DESC: computed complex analytic signal (e.g. from Hilbert_cmplx).
+  ; VAR(Z.Complex::TComplex(1)) : Complex analytic signal array (size >= N)
+  ; VAR(OutEnvelope.d(1)) : Output array receiving the amplitude envelope
+  ; VAR(N.i) : Number of samples (must be > 0)
+  ; RET.i : #True on success, #False if N <= 0
+  ; ============================================================================
+  Procedure.i GetHilbertEnvelope_cmplx(Array Z.Complex::TComplex(1), Array OutEnvelope.d(1), N.i)
+    Protected i.i
+  
+    If N <= 0
+      ProcedureReturn #False
+    EndIf
+  
+    Dim OutEnvelope(N - 1)
+  
+    For i = 0 To N - 1
+      OutEnvelope(i) = Sqr(Z(i)\re * Z(i)\re + Z(i)\im * Z(i)\im)
+    Next
+  
+    ProcedureReturn #True
+  EndProcedure
 
   ;- ----------------------------------------------------------------------
   ;- Digital Filters
   ;- ----------------------------------------------------------------------
   
-  ; Calculates the coefficients for a standard Low-Pass Filter (LPF).
-  ; Coeffs:   Pointer to the structure receiving the computed coefficients
-  ; SampleRate: The sampling rate of the audio (e.g., 44100.0)
-  ; CutoffHz:   The desired cutoff frequency in Hz
-  ; Q:          Quality factor (0.7071 is standard Butterworth / flat response)
+  ; ============================================================================
+  ; NAME: IIR_SetupLowPass
+  ; DESC: Calculates the biquad filter coefficients for a standard 2nd-order
+  ; DESC: Low-Pass Filter (LPF) using Audio EQ Cookbook formulas.
+  ; VAR(*Coeffs.TBiquadCoeffs) : Pointer to structure receiving the computed coefficients
+  ; VAR(SampleRate.d) : Sampling rate of the audio signal in Hz (e.g., 44100.0)
+  ; VAR(CutoffHz.d) : Desired -3dB cutoff frequency in Hz
+  ; VAR(Q.d) : Quality factor / resonance (default: 0.7071 for Butterworth flat response)
+  ; RET : None (Void)
+  ; ============================================================================
   Procedure IIR_SetupLowPass(*Coeffs.TBiquadCoeffs, SampleRate.d, CutoffHz.d, Q.d = 0.7071)
     Protected.d omega, sn, cs, alpha, a0
     
@@ -1631,7 +2034,16 @@ Module DSP
     *Coeffs\a2 = (1.0 - alpha) * a0
   EndProcedure
   
-  ; Calculates the coefficients for a standard High-Pass Filter (HPF).
+  ; ============================================================================
+  ; NAME: IIR_SetupHighPass
+  ; DESC: Calculates the biquad filter coefficients for a standard 2nd-order
+  ; DESC: High-Pass Filter (HPF) using Audio EQ Cookbook formulas.
+  ; VAR(*Coeffs.TBiquadCoeffs) : Pointer to structure receiving the computed coefficients
+  ; VAR(SampleRate.d) : Sampling rate of the audio signal in Hz (e.g., 44100.0)
+  ; VAR(CutoffHz.d) : Desired -3dB cutoff frequency in Hz
+  ; VAR(Q.d) : Quality factor / resonance (default: 0.7071 for Butterworth flat response)
+  ; RET : None (Void)
+  ; ============================================================================
   Procedure IIR_SetupHighPass(*Coeffs.TBiquadCoeffs, SampleRate.d, CutoffHz.d, Q.d = 0.7071)
     Protected.d omega, sn, cs, alpha, a0
     
@@ -1653,12 +2065,16 @@ Module DSP
     *Coeffs\a2 = (1.0 - alpha) * a0
   EndProcedure
     
-  ; Calculates the coefficients for a standard Band-Pass Filter (BPF).
-  ; This variant uses constant 0 dB peak gain.
-  ; Coeffs:     Pointer to the structure receiving the computed coefficients
-  ; SampleRate: The sampling rate of the audio (e.g., 44100.0)
-  ; CenterHz:   The center frequency of the band in Hz
-  ; Q:          Quality factor (Higher values result in a narrower band)
+  ; ============================================================================
+  ; NAME: IIR_SetupBandPass
+  ; DESC: Calculates the biquad filter coefficients for a standard 2nd-order
+  ; DESC: Band-Pass Filter (BPF) with constant 0 dB peak gain.
+  ; VAR(*Coeffs.TBiquadCoeffs) : Pointer to structure receiving the computed coefficients
+  ; VAR(SampleRate.d) : Sampling rate of the audio signal in Hz (e.g., 44100.0)
+  ; VAR(CenterHz.d) : Center frequency of the passband in Hz
+  ; VAR(Q.d) : Quality factor (default: 1.0; higher values produce a narrower band)
+  ; RET : None (Void)
+  ; ============================================================================
   Procedure IIR_SetupBandPass(*Coeffs.TBiquadCoeffs, SampleRate.d, CenterHz.d, Q.d = 1.0)
     Protected.d omega, sn, cs, alpha, a0
     
@@ -1682,12 +2098,17 @@ Module DSP
     *Coeffs\a2 = (1.0 - alpha) * a0
   EndProcedure
   
-  ; Calculates the coefficients for a standard Notch (Band-Reject) Filter.
-  ; Used to eliminate specific unwanted frequencies (e.g., 50 Hz hum).
-  ; Coeffs:     Pointer to the structure receiving the computed coefficients
-  ; SampleRate: The sampling rate of the audio (e.g., 44100.0)
-  ; NotchHz:    The specific frequency to be completely cut out
-  ; Q:          Quality factor (Higher values result in a narrower, sharper cut)
+  ; ============================================================================
+  ; NAME: IIR_SetupNotch
+  ; DESC: Calculates the biquad filter coefficients for a standard 2nd-order
+  ; DESC: Notch (Band-Reject) Filter to eliminate specific unwanted frequencies
+  ; DESC: (e.g., 50 Hz / 60 Hz mains hum).
+  ; VAR(*Coeffs.TBiquadCoeffs) : Pointer to structure receiving the computed coefficients
+  ; VAR(SampleRate.d) : Sampling rate of the audio signal in Hz (e.g., 44100.0)
+  ; VAR(NotchHz.d) : Center frequency to be attenuated/cut out in Hz
+  ; VAR(Q.d) : Quality factor (default: 10.0; higher values produce a narrower, sharper cut)
+  ; RET : None (Void)
+  ; ============================================================================
   Procedure IIR_SetupNotch(*Coeffs.TBiquadCoeffs, SampleRate.d, NotchHz.d, Q.d = 10.0)
     Protected.d omega, sn, cs, alpha, a0
     
@@ -1711,12 +2132,17 @@ Module DSP
     *Coeffs\a2 = (1.0 - alpha) * a0
   EndProcedure
   
-  ; Calculates the coefficients for a Low-Shelf Filter (Bass control).
-  ; Coeffs:     Pointer to the structure receiving the computed coefficients
-  ; SampleRate: The sampling rate of the audio (e.g., 44100.0)
-  ; CutoffHz:   The shelf turnover frequency in Hz
-  ; GainDB:     The amount of boost or cut in decibels (e.g., +6.0 for bass boost, -6.0 for cut)
-  ; Q:          Quality factor (Controls the slope steepness at the transition, 0.7071 is standard)
+  ; ============================================================================
+  ; NAME: IIR_SetupLowShelf
+  ; DESC: Calculates the biquad filter coefficients for a 2nd-order Low-Shelf
+  ; DESC: Filter (bass boost/cut control).
+  ; VAR(*Coeffs.TBiquadCoeffs) : Pointer to structure receiving the computed coefficients
+  ; VAR(SampleRate.d) : Sampling rate of the audio signal in Hz (e.g., 44100.0)
+  ; VAR(CutoffHz.d) : Shelf turnover frequency in Hz
+  ; VAR(GainDB.d) : Boost or cut amount in decibels (e.g., +6.0 for boost, -6.0 for cut)
+  ; VAR(Q.d) : Quality factor controlling transition slope steepness (default: 0.7071)
+  ; RET : None (Void)
+  ; ============================================================================
   Procedure IIR_SetupLowShelf(*Coeffs.TBiquadCoeffs, SampleRate.d, CutoffHz.d, GainDB.d, Q.d = 0.7071)
     Protected.d omega, sn, cs, alpha, a0, A, beta
     
@@ -1744,7 +2170,17 @@ Module DSP
     *Coeffs\a2 = ((A + 1.0) + (A - 1.0) * cs - 2.0 * Sqr(A) * alpha) * a0
   EndProcedure
   
-  ; Calculates the coefficients for a High-Shelf Filter (Treble control).
+  ; ============================================================================
+  ; NAME: IIR_SetupHighShelf
+  ; DESC: Calculates the biquad filter coefficients for a 2nd-order High-Shelf
+  ; DESC: Filter (treble boost/cut control).
+  ; VAR(*Coeffs.TBiquadCoeffs) : Pointer to structure receiving the computed coefficients
+  ; VAR(SampleRate.d) : Sampling rate of the audio signal in Hz (e.g., 44100.0)
+  ; VAR(CutoffHz.d) : Shelf turnover frequency in Hz
+  ; VAR(GainDB.d) : Boost or cut amount in decibels (e.g., +6.0 for boost, -6.0 for cut)
+  ; VAR(Q.d) : Quality factor controlling transition slope steepness (default: 0.7071)
+  ; RET : None (Void)
+  ; ============================================================================
   Procedure IIR_SetupHighShelf(*Coeffs.TBiquadCoeffs, SampleRate.d, CutoffHz.d, GainDB.d, Q.d = 0.7071)
     Protected.d omega, sn, cs, alpha, a0, A, beta
     
@@ -1771,12 +2207,17 @@ Module DSP
     *Coeffs\a2 = ((A + 1.0) - (A - 1.0) * cs - 2.0 * Sqr(A) * alpha) * a0
   EndProcedure
   
-  ; Calculates the coefficients for a Parametric Peaking Equalizer Filter.
-  ; Coeffs:     Pointer to the structure receiving the computed coefficients
-  ; SampleRate: The sampling rate of the audio (e.g., 44100.0)
-  ; CenterHz:   The center frequency of the EQ band in Hz
-  ; GainDB:     The amount of boost or cut in decibels (e.g., +3.5 dB or -6.0 dB)
-  ; Q:          Quality factor (Higher values mean a narrower, sharper EQ bell curve)
+  ; ============================================================================
+  ; NAME: IIR_SetupPeakingEQ
+  ; DESC: Calculates the biquad filter coefficients for a 2nd-order Parametric
+  ; DESC: Peaking Equalizer Filter.
+  ; VAR(*Coeffs.TBiquadCoeffs) : Pointer to structure receiving the computed coefficients
+  ; VAR(SampleRate.d) : Sampling rate of the audio signal in Hz (e.g., 44100.0)
+  ; VAR(CenterHz.d) : Center frequency of the EQ band in Hz
+  ; VAR(GainDB.d) : Boost or cut amount in decibels (e.g., +3.5 dB or -6.0 dB)
+  ; VAR(Q.d) : Quality factor controlling bell curve width (default: 1.0; higher = narrower)
+  ; RET : None (Void)
+  ; ============================================================================
   Procedure IIR_SetupPeakingEQ(*Coeffs.TBiquadCoeffs, SampleRate.d, CenterHz.d, GainDB.d, Q.d = 1.0)
     Protected.d omega, sn, cs, alpha, a0, A
     
@@ -1807,12 +2248,16 @@ Module DSP
   ; IIR_ProcessBlock(Signal(), Length, @CoeffsBand2, @StateBand2)
   ; IIR_ProcessBlock(Signal(), Length, @CoeffsBand3, @StateBand3)
   
-  
-  ; Processes a block of samples (In-Place) using the Biquad filter.
-  ; Signal(): The array of input/output samples (Mono)
-  ; Length:   Number of samples to process
-  ; *Coeffs:  Pointer to the pre-calculated coefficients
-  ; *State:   Pointer to the persistent filter state (must be cleared for a new stream)
+  ; ============================================================================
+  ; NAME: IIR_ProcessBlock
+  ; DESC: Processes a block of mono audio samples in-place using a 2nd-order
+  ; DESC: Biquad IIR filter.
+  ; VAR(Signal.d(1)) : Input/output array of mono audio samples (In-Place)
+  ; VAR(Length.i) : Number of samples to process
+  ; VAR(*Coeffs.TBiquadCoeffs) : Pointer to pre-calculated filter coefficients
+  ; VAR(*State.TBiquadState) : Pointer to persistent filter state (clear before new stream)
+  ; RET : None (Void)
+  ; ============================================================================
   Procedure IIR_ProcessBlock(Array Signal.d(1), Length.i, *Coeffs.TBiquadCoeffs, *State.TBiquadState)
     Protected.i I
     Protected.d in, out
@@ -1872,8 +2317,15 @@ Module DSP
   ; Dieser kombiniert eine kurze Verzögerungsleitung (Delay-Line) mit einer internen Vorwärts- und Rückwärtskopplung.
   
 
-  ; Initializes the internal ring buffer for the Allpass filter
-  Procedure Allpass_InitState(*State.TAllpassState, DelaySamples.i)
+  ; ============================================================================
+  ; NAME: Allpass_InitState
+  ; DESC: Initializes and allocates the internal delay ring buffer for a
+  ; DESC: Schroeder Allpass filter state.
+  ; VAR(*State.TAllpassState) : Pointer to the Allpass filter state structure
+  ; VAR(DelaySamples.i) : Delay length in samples (size of the ring buffer)
+  ; RET : None (Void)
+  ; ============================================================================
+   Procedure Allpass_InitState(*State.TAllpassState, DelaySamples.i)
     If DelaySamples < 1 : DelaySamples = 1 : EndIf
     
     *State\BufferSize = DelaySamples
@@ -1881,11 +2333,16 @@ Module DSP
     *State\WriteIdx = 0
   EndProcedure
   
-  ; Processes a block of samples (In-Place) through a Schroeder Allpass Filter.
-  ; Signal(): The array of input/output samples (Mono)
-  ; Length:   Number of samples to process
-  ; *Cfg:     Pointer to the configuration structure
-  ; *State:   Pointer to the persistent ring buffer state
+  ; ============================================================================
+  ; NAME: Allpass_ProcessBlock
+  ; DESC: Processes a block of mono audio samples in-place through a Schroeder
+  ; DESC: Allpass filter using a persistent delay ring buffer.
+  ; VAR(Signal.d(1)) : Input/output array of mono audio samples (In-Place)
+  ; VAR(Length.i) : Number of samples to process
+  ; VAR(*Cfg.TAllpassConfig) : Pointer to the Allpass filter configuration structure
+  ; VAR(*State.TAllpassState) : Pointer to the persistent delay ring buffer state
+  ; RET : None (Void)
+  ; ============================================================================
   Procedure Allpass_ProcessBlock(Array Signal.d(1), Length.i, *Cfg.TAllpassConfig, *State.TAllpassState)
     Protected.i I, bufSize, writeIdx
     Protected.d in, out, bufOut, g
@@ -1935,8 +2392,17 @@ Module DSP
   ;- Dynamic processors
   ;- ----------------------------------------------------------------------
   
-  ; Pre-calculates detector coefficients to avoid complex math in the audio loop
-  ; AttackCoef / ReleaseCoef convert MS time into an exponential smoothing factor per sample
+  ; ============================================================================
+  ; NAME: Dynamics_CalcCoefs
+  ; DESC: Pre-calculates exponential attack and release smoothing coefficients
+  ; DESC: from millisecond time constants for sample-accurate envelope detection.
+  ; VAR(SampleRate.d) : Sampling rate of the audio signal in Hz (e.g., 44100.0)
+  ; VAR(AttackMs.d) : Attack time constant in milliseconds
+  ; VAR(ReleaseMs.d) : Release time constant in milliseconds
+  ; VAR(*AttCoef.Double) : Pointer receiving the per-sample attack smoothing factor
+  ; VAR(*RelCoef.Double) : Pointer receiving the per-sample release smoothing factor
+  ; RET : None (Void)
+  ; ============================================================================
   Procedure Dynamics_CalcCoefs(SampleRate.d, AttackMs.d, ReleaseMs.d, *AttCoef.Double, *RelCoef.Double)
     If AttackMs <= 0.0  : AttackMs = 0.1  : EndIf
     If ReleaseMs <= 0.0 : ReleaseMs = 1.0 : EndIf
@@ -1946,12 +2412,17 @@ Module DSP
     *RelCoef\d = Exp(-1.0 / (SampleRate * (ReleaseMs / 1000.0)))
   EndProcedure
   
-  ; Processes a block of samples (In-Place) with compression or expansion.
-  ; Signal():   The array of input/output samples (Mono)
-  ; Length:     Number of samples to process
-  ; SampleRate: The sampling rate of the audio (e.g., 44100.0)
-  ; *Cfg:       Pointer to the configuration structure
-  ; *State:     Pointer to the persistent sidechain state
+  ; ============================================================================
+  ; NAME: Dynamics_ProcessBlock
+  ; DESC: Processes a block of mono audio samples in-place with dynamic range
+  ; DESC: compression or expansion using a persistent sidechain envelope detector.
+  ; VAR(Signal.d(1)) : Input/output array of mono audio samples (In-Place)
+  ; VAR(Length.i) : Number of samples to process
+  ; VAR(SampleRate.d) : Sampling rate of the audio signal in Hz (e.g., 44100.0)
+  ; VAR(*Cfg.TDynamicsConfig) : Pointer to the dynamics processor configuration structure
+  ; VAR(*State.TDynamicsState) : Pointer to the persistent sidechain state
+  ; RET : None (Void)
+  ; ============================================================================
   Procedure Dynamics_ProcessBlock(Array Signal.d(1), Length.i, SampleRate.d, *Cfg.TDynamicsConfig, *State.TDynamicsState)
     Protected.i I
     Protected.d in, abs_in, env, envDB, gainDB, gainLin
@@ -2031,7 +2502,15 @@ Module DSP
     *State\Envelope = currentEnv
   EndProcedure
     
-  ; Initializes or resizes the look-ahead buffer based on the configured time
+  ; ============================================================================
+  ; NAME: Limiter_InitState
+  ; DESC: Initializes or resizes the look-ahead delay buffer for a peak limiter
+  ; DESC: based on the configured look-ahead time in milliseconds.
+  ; VAR(*State.TLimiterState) : Pointer to the limiter state structure
+  ; VAR(SampleRate.d) : Sampling rate of the audio signal in Hz (e.g., 44100.0)
+  ; VAR(LookAheadMs.d) : Look-ahead window duration in milliseconds
+  ; RET : None (Void)
+  ; ============================================================================
   Procedure Limiter_InitState(*State.TLimiterState, SampleRate.d, LookAheadMs.d)
     If LookAheadMs <= 0.0 : LookAheadMs = 2.0 : EndIf ; Default 2ms look-ahead
     
@@ -2045,7 +2524,17 @@ Module DSP
     *State\GainEnv  = 1.0 ; Target gain starts at 1.0 (no reduction)
   EndProcedure
   
-  ; Processes a block of samples (In-Place) with Look-Ahead Limiting
+  ; ============================================================================
+  ; NAME: Limiter_ProcessBlock
+  ; DESC: Processes a block of mono audio samples in-place using a look-ahead
+  ; DESC: brickwall/peak limiter to prevent signal clipping.
+  ; VAR(Signal.d(1)) : Input/output array of mono audio samples (In-Place)
+  ; VAR(Length.i) : Number of samples to process
+  ; VAR(SampleRate.d) : Sampling rate of the audio signal in Hz (e.g., 44100.0)
+  ; VAR(*Cfg.TLimiterConfig) : Pointer to the limiter configuration structure
+  ; VAR(*State.TLimiterState) : Pointer to the persistent look-ahead state
+  ; RET : None (Void)
+  ; ============================================================================
   Procedure Limiter_ProcessBlock(Array Signal.d(1), Length.i, SampleRate.d, *Cfg.TLimiterConfig, *State.TLimiterState)
     Protected.i I, readIdx
     Protected.d in, delayedIn, abs_in, targetGain, ReleaseCoef
@@ -2116,7 +2605,17 @@ Module DSP
     *State\GainEnv  = gainEnv
   EndProcedure
     
-  ; Processes a block of samples (In-Place) acting as a Noise Gate
+  ; ============================================================================
+  ; NAME: Gate_ProcessBlock
+  ; DESC: Processes a block of mono audio samples in-place acting as a Noise
+  ; DESC: Gate to attenuate signals falling below a configured threshold.
+  ; VAR(Signal.d(1)) : Input/output array of mono audio samples (In-Place)
+  ; VAR(Length.i) : Number of samples to process
+  ; VAR(SampleRate.d) : Sampling rate of the audio signal in Hz (e.g., 44100.0)
+  ; VAR(*Cfg.TGateConfig) : Pointer to the noise gate configuration structure
+  ; VAR(*State.TGateState) : Pointer to the persistent envelope/hold state
+  ; RET : None (Void)
+  ; ============================================================================
   Procedure Gate_ProcessBlock(Array Signal.d(1), Length.i, SampleRate.d, *Cfg.TGateConfig, *State.TGateState)
     Protected.i I
     Protected.d in, abs_in, env, envDB, targetGain
@@ -2198,8 +2697,15 @@ Module DSP
   ;- Delay and Modulation
   ;- ----------------------------------------------------------------------
     
-  ; Initializes or resizes the delay buffer to support the maximum required delay time.
-  ; MaxDelayMs: The maximum delay time this buffer should ever hold (e.g., 2000.0 ms)
+  ; ============================================================================
+  ; NAME: Delay_InitState
+  ; DESC: Initializes or resizes the circular delay buffer to support the
+  ; DESC: maximum required delay time in milliseconds.
+  ; VAR(*State.TDelayState) : Pointer to the delay state structure
+  ; VAR(SampleRate.d) : Sampling rate of the audio signal in Hz (e.g., 44100.0)
+  ; VAR(MaxDelayMs.d) : Maximum delay time capacity in milliseconds (default: 2000.0)
+  ; RET : None (Void)
+  ; ============================================================================
   Procedure Delay_InitState(*State.TDelayState, SampleRate.d, MaxDelayMs.d = 2000.0)
     If MaxDelayMs <= 0.0 : MaxDelayMs = 2000.0 : EndIf
     
@@ -2212,8 +2718,18 @@ Module DSP
     *State\WriteIdx = 0
   EndProcedure
   
-  ; Processes a block of samples (In-Place) creating a configurable Delay/Echo effect.
-  Procedure Delay_ProcessBlock(Array Signal.d(1), Length.i, SampleRate.d, *Cfg.TDelayConfig, *State.TDelayState)
+  ; ============================================================================
+  ; NAME: Delay_ProcessBlock
+  ; DESC: Processes a block of mono audio samples in-place to create a
+  ; DESC: configurable Delay / Echo effect with feedback and wet/dry mix.
+  ; VAR(Signal.d(1)) : Input/output array of mono audio samples (In-Place)
+  ; VAR(Length.i) : Number of samples to process
+  ; VAR(SampleRate.d) : Sampling rate of the audio signal in Hz (e.g., 44100.0)
+  ; VAR(*Cfg.TDelayConfig) : Pointer to the delay effect configuration structure
+  ; VAR(*State.TDelayState) : Pointer to the persistent circular delay buffer state
+  ; RET : None (Void)
+  ; ============================================================================
+   Procedure Delay_ProcessBlock(Array Signal.d(1), Length.i, SampleRate.d, *Cfg.TDelayConfig, *State.TDelayState)
     Protected.i I, idxA, idxB
     Protected.d in, out, delayedSample, frac
     Protected.d readIdxF
@@ -2277,8 +2793,15 @@ Module DSP
   
   ; ----------------------------------------------------------------------
   
-  ; Initializes the modulation ring buffer based on max expected delay + depth
-  Procedure Mod_InitState(*State.TModulationState, SampleRate.d)
+  ; ============================================================================
+  ; NAME: Mod_InitState
+  ; DESC: Initializes and allocates the internal delay ring buffer for
+  ; DESC: time-modulated effects (Chorus, Flanger, Vibrato) based on sample rate.
+  ; VAR(*State.TModulationState) : Pointer to the modulation effect state structure
+  ; VAR(SampleRate.d) : Sampling rate of the audio signal in Hz (e.g., 44100.0)
+  ; RET : None (Void)
+  ; ============================================================================
+   Procedure Mod_InitState(*State.TModulationState, SampleRate.d)
     ; Allocate enough space for max settings (e.g., 50ms is plenty for Chorus/Flanger)
     *State\BufferSize = Int(SampleRate * 0.050) + 4
     Dim *State\Buffer(*State\BufferSize - 1)
@@ -2286,8 +2809,18 @@ Module DSP
     *State\LfoPhase = 0.0
   EndProcedure
   
-  ; Processes a block of samples (In-Place) executing either a Chorus or Flanger effect
-  Procedure Mod_ProcessBlock(Array Signal.d(1), Length.i, SampleRate.d, *Cfg.TModulationConfig, *State.TModulationState)
+  ; ============================================================================
+  ; NAME: Mod_ProcessBlock
+  ; DESC: Processes a block of mono audio samples in-place executing an
+  ; DESC: LFO-modulated Chorus, Flanger, or Vibrato effect.
+  ; VAR(Signal.d(1)) : Input/output array of mono audio samples (In-Place)
+  ; VAR(Length.i) : Number of samples to process
+  ; VAR(SampleRate.d) : Sampling rate of the audio signal in Hz (e.g., 44100.0)
+  ; VAR(*Cfg.TModulationConfig) : Pointer to the modulation effect configuration structure
+  ; VAR(*State.TModulationState) : Pointer to the persistent modulation ring buffer state
+  ; RET : None (Void)
+  ; ============================================================================
+   Procedure Mod_ProcessBlock(Array Signal.d(1), Length.i, SampleRate.d, *Cfg.TModulationConfig, *State.TModulationState)
     Protected.i I, idxA, idxB
     Protected.d in, out, delayedSample, frac, readIdxF
     Protected.d currentDelaySamples, modSamples, baseSamples
@@ -2367,8 +2900,16 @@ Module DSP
   
   ; ----------------------------------------------------------------------
 
-  ; Initializes the pitch shifter ring buffer based on the configured window size
-  Procedure Pitch_InitState(*State.TPitchShifterState, SampleRate.d, WindowSizeMs.d = 50.0)
+  ; ============================================================================
+  ; NAME: Pitch_InitState
+  ; DESC: Initializes and allocates the dual-tap circular delay buffer for a
+  ; DESC: time-domain Pitch Shifter based on the configured crossfade window size.
+  ; VAR(*State.TPitchShifterState) : Pointer to the pitch shifter state structure
+  ; VAR(SampleRate.d) : Sampling rate of the audio signal in Hz (e.g., 44100.0)
+  ; VAR(WindowSizeMs.d) : Crossfade grain window duration in milliseconds (default: 50.0)
+  ; RET : None (Void)
+  ; ============================================================================
+   Procedure Pitch_InitState(*State.TPitchShifterState, SampleRate.d, WindowSizeMs.d = 50.0)
     If WindowSizeMs <= 0.0 : WindowSizeMs = 50.0 : EndIf
     
     ; Allocate enough space for the delay window plus safety margin
@@ -2378,8 +2919,18 @@ Module DSP
     *State\Phase0   = 0.0
   EndProcedure
   
-  ; Processes a block of samples (In-Place) shifting the pitch in the time domain
-  Procedure Pitch_ProcessBlock(Array Signal.d(1), Length.i, SampleRate.d, *Cfg.TPitchShifterConfig, *State.TPitchShifterState)
+  ; ============================================================================
+  ; NAME: Pitch_ProcessBlock
+  ; DESC: Processes a block of mono audio samples in-place, shifting the pitch
+  ; DESC: in the time domain using a dual-tap crossfading delay line.
+  ; VAR(Signal.d(1)) : Input/output array of mono audio samples (In-Place)
+  ; VAR(Length.i) : Number of samples to process
+  ; VAR(SampleRate.d) : Sampling rate of the audio signal in Hz (e.g., 44100.0)
+  ; VAR(*Cfg.TPitchShifterConfig) : Pointer to the pitch shifter configuration structure
+  ; VAR(*State.TPitchShifterState) : Pointer to the persistent dual-tap delay buffer state
+  ; RET : None (Void)
+  ; ============================================================================
+   Procedure Pitch_ProcessBlock(Array Signal.d(1), Length.i, SampleRate.d, *Cfg.TPitchShifterConfig, *State.TPitchShifterState)
     Protected.i I, idx0A, idx0B, idx1A, idx1B
     Protected.i bufSize, writeIdx
     Protected.d in, out, phase0, phase1, phaseInc
@@ -2476,12 +3027,17 @@ Module DSP
   ;- Signal Correction & Metering
   ;- ----------------------------------------------------------------------
   
-  ; Processes a block of samples (In-Place) to remove any DC offset.
-  ; Signal():   The array of input/output samples (Mono)
-  ; Length:     Number of samples to process
-  ; SampleRate: The sampling rate of the audio (e.g., 44100.0)
-  ; *Cfg:       Pointer to the configuration structure
-  ; *State:     Pointer to the persistent filter state
+  ; ============================================================================
+  ; NAME: DCOffset_ProcessBlock
+  ; DESC: Processes a block of mono audio samples in-place to remove any
+  ; DESC: unwanted DC offset (0 Hz bias) using a first-order DC-blocking filter.
+  ; VAR(Signal.d(1)) : Input/output array of mono audio samples (In-Place)
+  ; VAR(Length.i) : Number of samples to process
+  ; VAR(SampleRate.d) : Sampling rate of the audio signal in Hz (e.g., 44100.0)
+  ; VAR(*Cfg.TDCOffsetConfig) : Pointer to the DC-offset filter configuration structure
+  ; VAR(*State.TDCOffsetState) : Pointer to the persistent filter state
+  ; RET : None (Void)
+  ; ============================================================================
   Procedure DCOffset_ProcessBlock(Array Signal.d(1), Length.i, SampleRate.d, *Cfg.TDCOffsetConfig, *State.TDCOffsetState)
     Protected.i I
     Protected.d in, out
@@ -2518,9 +3074,14 @@ Module DSP
     *State\y1 = y1
   EndProcedure
   
-  ; Performs an In-Place Phase Inversion (Polarity Flip) on the audio signal.
-  ; Signal(): The array of audio samples (Mono)
-  ; Length:   Number of samples to process
+  ; ============================================================================
+  ; NAME: Phase_Invert
+  ; DESC: Performs an in-place 180-degree phase inversion (polarity flip)
+  ; DESC: on a block of mono audio samples by negating each sample value.
+  ; VAR(Signal.d(1)) : Input/output array of mono audio samples (In-Place)
+  ; VAR(Length.i) : Number of samples to process
+  ; RET : None (Void)
+  ; ============================================================================
   Procedure Phase_Invert(Array Signal.d(1), Length.i)
     Protected.i I
     
@@ -2530,11 +3091,16 @@ Module DSP
     Next
   EndProcedure
     
-  ; Calculates the RMS and Peak levels of an audio block.
-  ; Signal(): The array of audio samples (Mono)
-  ; Length:   Number of samples to process
-  ; *Result:  Pointer to the structure receiving the calculated levels
-  Procedure Measure_Levels(Array Signal.d(1), Length.i, *Result.TLevelMeterResult)
+  ; ============================================================================
+  ; NAME: Measure_Levels
+  ; DESC: Calculates the Root Mean Square (RMS) and absolute Peak levels
+  ; DESC: of a mono audio sample block.
+  ; VAR(Signal.d(1)) : Input array of mono audio samples
+  ; VAR(Length.i) : Number of samples to analyze
+  ; VAR(*Result.TLevelMeterResult) : Pointer to structure receiving the calculated RMS and Peak levels
+  ; RET : None (Void)
+  ; ============================================================================
+   Procedure Measure_Levels(Array Signal.d(1), Length.i, *Result.TLevelMeterResult)
     Protected.i I
     Protected.d sample, abs_sample
     Protected.d max_peak = 0.0
@@ -2585,12 +3151,17 @@ Module DSP
     EndIf
   EndProcedure
   
-  ; Performs In-Place TPDF (Triangular Probability Density Function) Dithering 
-  ; and quantizes the floating-point signal into a standard 16-bit Signed Integer array.
-  ; FloatSignal(): The input high-resolution double/float array (Mono, scaled from -1.0 to +1.0)
-  ; Length:        Number of samples to process
-  ; Int16Output(): The target array receiving the dithered 16-bit integer values (-32768 to 32767)
-  Procedure Dither_To16Bit(Array FloatSignal.d(1), Length.i, Array Int16Output.w(1))
+  ; ============================================================================
+  ; NAME: Dither_To16Bit
+  ; DESC: Applies TPDF (Triangular Probability Density Function) dithering and
+  ; DESC: quantizes a normalized floating-point audio signal into a 16-bit
+  ; DESC: signed integer array (-32768 to 32767).
+  ; VAR(FloatSignal.d(1)) : Input double-precision mono audio array (scaled -1.0 to +1.0)
+  ; VAR(Length.i) : Number of samples to process
+  ; VAR(Int16Output.w(1)) : Output array receiving dithered 16-bit signed integer samples
+  ; RET : None (Void)
+  ; ============================================================================
+   Procedure Dither_To16Bit(Array FloatSignal.d(1), Length.i, Array Int16Output.w(1))
     Protected.i I
     Protected.d in, r1, r2, ditherNoise, ditheredSample
     Protected.i quantized
@@ -2650,8 +3221,15 @@ Module DSP
   
   ;- Convolution for linear filtering
     
-  ; Initializes the history buffer for the FIR filter based on the number of taps
-  Procedure FIR_InitState(*State.TFirState, NumTaps.i)
+  ; ============================================================================
+  ; NAME: FIR_InitState
+  ; DESC: Initializes and allocates the internal delay line (history buffer)
+  ; DESC: for a Finite Impulse Response (FIR) filter based on the tap count.
+  ; VAR(*State.TFirState) : Pointer to the FIR filter state structure
+  ; VAR(NumTaps.i) : Number of filter taps (impulse response length)
+  ; RET : None (Void)
+  ; ============================================================================
+   Procedure FIR_InitState(*State.TFirState, NumTaps.i)
     If NumTaps <= 0 : ProcedureReturn : EndIf
     
     *State\BufferSize = NumTaps
@@ -2659,11 +3237,16 @@ Module DSP
     *State\WriteIdx = 0
   EndProcedure
   
-  ; Processes a block of samples (In-Place) using Time-Domain FIR Convolution.
-  ; Signal(): The array of input/output samples (Mono)
-  ; Length:   Number of samples in the active block
-  ; *Cfg:     Pointer to the configuration structure containing the FIR taps
-  ; *State:   Pointer to the persistent history ring buffer
+  ; ============================================================================
+  ; NAME: FIR_ProcessBlock
+  ; DESC: Processes a block of mono audio samples in-place using time-domain
+  ; DESC: Finite Impulse Response (FIR) convolution with a persistent history buffer.
+  ; VAR(Signal.d(1)) : Input/output array of mono audio samples (In-Place)
+  ; VAR(Length.i) : Number of samples in the active block to process
+  ; VAR(*Cfg.TFirConfig) : Pointer to the FIR configuration structure containing filter taps
+  ; VAR(*State.TFirState) : Pointer to the persistent delay line (history ring buffer)
+  ; RET : None (Void)
+  ; ============================================================================
   Procedure FIR_ProcessBlock(Array Signal.d(1), Length.i, *Cfg.TFirConfig, *State.TFirState)
     Protected.i I, J, readIdx
     Protected.d in, out
@@ -2717,6 +3300,19 @@ Module DSP
     *State\WriteIdx = writeIdx
   EndProcedure
   
+  ; ============================================================================
+  ; NAME: FIR_Design3BandLinearPhase
+  ; DESC: Designs a 3-band linear-phase FIR crossover network (Low, Mid, High)
+  ; DESC: using windowed-sinc impulse responses with identical group delay.
+  ; VAR(SampleRate.d) : Sampling rate of the audio signal in Hz (e.g., 44100.0)
+  ; VAR(LowHz.d) : Low-to-Mid crossover frequency in Hz
+  ; VAR(HighHz.d) : Mid-to-High crossover frequency in Hz
+  ; VAR(NumTaps.i) : Number of filter taps (typically odd for Type-I linear phase)
+  ; VAR(*LowCfg.TFirConfig) : Pointer to configuration structure receiving Low-Pass taps
+  ; VAR(*MidCfg.TFirConfig) : Pointer to configuration structure receiving Band-Pass taps
+  ; VAR(*HighCfg.TFirConfig) : Pointer to configuration structure receiving High-Pass taps
+  ; RET.i : #True on success, #False on invalid parameters
+  ; ============================================================================
   Procedure.i FIR_Design3BandLinearPhase(SampleRate.d, LowHz.d, HighHz.d, NumTaps.i, *LowCfg.TFirConfig, *MidCfg.TFirConfig, *HighCfg.TFirConfig)
     Protected i.i, halfM.i, m.d, fcLow.d, fcHigh.d, win.d, hLow.d, hHigh.d, sumLow.d = 0.0, sumHigh.d = 0.0
     If NumTaps < 3 : NumTaps = 3 : EndIf
@@ -2757,11 +3353,16 @@ Module DSP
     ProcedureReturn #True
   EndProcedure
   
-  ; Pre-computes the FFT of a raw time-domain impulse response.
-  ; RawIR():    Input array with the time-domain room impulse response (e.g. loaded from WAV)
-  ; IrLen:      Number of samples in RawIR()
-  ; *Cfg:       Pointer to the configuration structure to initialize
-  ; BlockSize:  The processing block size you intend to use (e.g., 512, 1024, 2048)
+  ; ============================================================================
+  ; NAME: FastConv_PrepareIR
+  ; DESC: Pre-computes and partitions the FFT spectrum of a time-domain impulse
+  ; DESC: response (e.g., room impulse response) for block-based fast convolution.
+  ; VAR(RawIR.d(1)) : Input array containing the time-domain impulse response
+  ; VAR(IrLen.i) : Length of the impulse response in samples
+  ; VAR(*Cfg.TFastConvConfig) : Pointer to configuration structure to initialize
+  ; VAR(BlockSize.i) : Intended audio processing block size in samples (e.g., 512, 1024, 2048)
+  ; RET : None (Void)
+  ; ============================================================================
   Procedure FastConv_PrepareIR(Array RawIR.d(1), IrLen.i, *Cfg.TFastConvConfig, BlockSize.i)
     Protected.i I
     
@@ -2792,11 +3393,16 @@ Module DSP
     Next
   EndProcedure
   
-  ; Processes a block of samples (In-Place) using Fast Frequency-Domain Convolution.
-  ; Signal():   The active audio block (Size MUST match BlockSize used in PrepareIR)
-  ; Length:     Number of samples in the block (Must be exactly BlockSize)
-  ; *Cfg:       Pointer to the pre-prepared IR configuration
-  ; *State:     Pointer to the persistent overlap state buffer
+  ; ============================================================================
+  ; NAME: FastConv_ProcessBlock
+  ; DESC: Processes a block of mono audio samples in-place using fast
+  ; DESC: frequency-domain convolution (Overlap-Add / Overlap-Save).
+  ; VAR(Signal.d(1)) : Active mono audio block (In-Place; size must match BlockSize)
+  ; VAR(Length.i) : Number of samples in the block (must equal BlockSize from PrepareIR)
+  ; VAR(*Cfg.TFastConvConfig) : Pointer to the pre-computed IR configuration structure
+  ; VAR(*State.TFastConvState) : Pointer to the persistent overlap state buffer
+  ; RET : None (Void)
+  ; ============================================================================
   Procedure FastConv_ProcessBlock(Array Signal.d(1), Length.i, *Cfg.TFastConvConfig, *State.TFastConvState)
     Protected.i I, fftSize
     Protected.d c_re, c_im
@@ -2852,14 +3458,19 @@ Module DSP
   ;- Resampling
   ;- ----------------------------------------------------------------------
    
-  ; Performs Resampling (Sample Rate Conversion) from an input buffer to an output buffer.
-  ; InputSignal():  The source audio array (Mono)
-  ; InputLength:    Number of samples in the input array
-  ; SourceRate:     The original sample rate (e.g., 44100.0)
-  ; TargetRate:     The desired sample rate (e.g., 48000.0)
-  ; Method:         The interpolation method (#Resample_Linear or #Resample_Sinc)
-  ; OutputSignal(): The target array that will automatically be resized to hold the result
-  ; Returns:        The total number of samples generated in OutputSignal()
+  ; ============================================================================
+  ; NAME: Resample_Block
+  ; DESC: Performs sample rate conversion (resampling) from an input mono audio
+  ; DESC: buffer to an automatically resized output buffer using Linear or
+  ; DESC: Windowed-Sinc interpolation.
+  ; VAR(InputSignal.d(1)) : Source array of mono audio samples
+  ; VAR(InputLength.i) : Number of samples in the input array
+  ; VAR(SourceRate.d) : Original sampling rate in Hz (e.g., 44100.0)
+  ; VAR(TargetRate.d) : Desired target sampling rate in Hz (e.g., 48000.0)
+  ; VAR(Method.i) : Interpolation method (#Resample_Linear or #Resample_Sinc)
+  ; VAR(OutputSignal.d(1)) : Target array automatically resized to hold resampled output
+  ; RET.i : Total number of samples generated in OutputSignal() (or 0 on error)
+  ; ============================================================================
   Procedure.i Resample_Block(Array InputSignal.d(1), InputLength.i, SourceRate.d, TargetRate.d, Method.i, Array OutputSignal.d(1))
     Protected.i I, J, outLength, srcIdxInt
     Protected.d srcIdx, frac, outSample, sincArg, sincVal, window, weightSum, weight
@@ -2952,12 +3563,16 @@ Module DSP
   ;- Stereo: Split & Merge
   ;- ----------------------------------------------------------------------
 
-  ; Splits an interleaved stereo buffer (L/R/L/R) into two separate mono buffers (Left and Right).
-  ; InterleavedInput(): Source array containing interleaved stereo samples
-  ; TotalStereoSamples: Total number of float elements in the interleaved array (2 * Frames)
-  ; LeftOutput():       Target mono array for the Left channel (automatically resized)
-  ; RightOutput():      Target mono array for the Right channel (automatically resized)
-  ; Returns:            The number of audio frames per channel
+  ; ============================================================================
+  ; NAME: Stereo_Split
+  ; DESC: Splits an interleaved stereo audio buffer (L/R/L/R) into two separate
+  ; DESC: mono channel buffers (Left and Right), automatically resizing them.
+  ; VAR(InterleavedInput.d(1)) : Source array containing interleaved stereo samples
+  ; VAR(TotalStereoSamples.i) : Total number of elements in InterleavedInput() (2 * Frames)
+  ; VAR(LeftOutput.d(1)) : Target mono array receiving Left channel samples (auto-resized)
+  ; VAR(RightOutput.d(1)) : Target mono array receiving Right channel samples (auto-resized)
+  ; RET.i : Number of audio frames per channel (TotalStereoSamples / 2)
+  ; ============================================================================
   Procedure.i Stereo_Split(Array InterleavedInput.d(1), TotalStereoSamples.i, Array LeftOutput.d(1), Array RightOutput.d(1))
     Protected.i I, frames, srcIdx
     
@@ -2980,13 +3595,18 @@ Module DSP
     ProcedureReturn frames
   EndProcedure
   
-  ; Merges two separate mono buffers (Left and Right) back into a single interleaved stereo buffer (L/R/L/R).
-  ; LeftInput():         Source mono array for the Left channel
-  ; RightInput():        Source mono array for the Right channel
-  ; MonoLength:          Number of samples inside each mono array (Frames)
-  ; InterleavedOutput(): Target array that will automatically be resized to hold the interleaved stereo data
-  ; Returns:             The total number of stereo elements generated (2 * MonoLength)
-  Procedure.i Stereo_Merge(Array LeftInput.d(1), Array RightInput.d(1), MonoLength.i, Array InterleavedOutput.d(1))
+  ; ============================================================================
+  ; NAME: Stereo_Merge
+  ; DESC: Merges two separate mono channel buffers (Left and Right) back into
+  ; DESC: a single interleaved stereo buffer (L/R/L/R), automatically resizing
+  ; DESC: the target array.
+  ; VAR(LeftInput.d(1)) : Source mono array for the Left channel
+  ; VAR(RightInput.d(1)) : Source mono array for the Right channel
+  ; VAR(MonoLength.i) : Number of samples inside each mono array (frames per channel)
+  ; VAR(InterleavedOutput.d(1)) : Target array automatically resized to hold interleaved stereo data
+  ; RET.i : Total number of interleaved stereo elements generated (2 * MonoLength)
+  ; ============================================================================
+   Procedure.i Stereo_Merge(Array LeftInput.d(1), Array RightInput.d(1), MonoLength.i, Array InterleavedOutput.d(1))
     Protected.i I, destIdx, totalElements
     
     If MonoLength <= 0 : ProcedureReturn 0 : EndIf
@@ -3016,11 +3636,15 @@ Module DSP
   ; (z. B. klassische Musik oder Live-Drums), während ein niedriger Crest-Faktor auf ein stark limitiertes
   ; oder komprimiertes Signal hindeutet (typisch für den modernen „Loudness War“).
   
-  ; Calculates the Crest Factor of an audio block to evaluate its dynamic density.
-  ; Signal(): The array of audio samples (Mono)
-  ; Length:   Number of samples to process
-  ; AsDecibels: If #True, returns the Crest Factor in dB. If #False, returns the linear ratio.
-  ; Returns:   The Crest Factor (Linear ratio >= 1.0, or Decibel value >= 0.0 dB)
+  ; ============================================================================
+  ; NAME: Measure_CrestFactor
+  ; DESC: Calculates the Crest Factor (Peak-to-RMS ratio) of a mono audio block
+  ; DESC: to evaluate its dynamic range and transient density.
+  ; VAR(Signal.d(1)) : Input array of mono audio samples
+  ; VAR(Length.i) : Number of samples to analyze
+  ; VAR(AsDecibels.i) : #True to return value in dB (>= 0.0), #False for linear ratio (>= 1.0)
+  ; RET.d : Crest Factor (linear Peak/RMS ratio or decibel value)
+  ; ============================================================================
   Procedure.d Measure_CrestFactor(Array Signal.d(1), Length.i, AsDecibels.i = #True)
     Protected.i I
     Protected.d sample, abs_sample
@@ -3075,14 +3699,18 @@ Module DSP
   ; Um typische Fehler wie die "Oktavverwechslung" (Octave Doubling) zu vermeiden, sucht ein robuster Echtzeit-Algorithmus 
   ; nach dem ersten signifikanten lokalen Maximum nach dem Nullpunkt, das eine bestimmte Schwelle überschreitet.
   
-  ; Detects the fundamental pitch (fundamental frequency in Hz) of a monophonic signal.
-  ; Signal():      The array containing the audio frame (Mono, should be at least 1024 or 2048 samples)
-  ; Length:        Number of samples inside the active block
-  ; SampleRate:    The sampling rate of the audio (e.g., 44100.0)
-  ; MinFreqHz:     Lower frequency boundary to detect (e.g., 50.0 Hz for bass notes)
-  ; MaxFreqHz:     Upper frequency boundary to detect (e.g., 1000.0 Hz)
-  ; Threshold:     Confidence threshold for peak validation (typically 0.70 to 0.90)
-  ; Returns:       The detected fundamental frequency in Hz, or 0.0 if unpitched/silent
+  ; ============================================================================
+  ; NAME: Detect_Pitch_ACF
+  ; DESC: Detects the fundamental pitch frequency (in Hz) of a monophonic audio
+  ; DESC: frame using normalized Autocorrelation Function (ACF) peak detection.
+  ; VAR(Signal.d(1)) : Input array containing the mono audio frame (>= 1024 samples recommended)
+  ; VAR(Length.i) : Number of samples inside the active block
+  ; VAR(SampleRate.d) : Sampling rate of the audio signal in Hz (e.g., 44100.0)
+  ; VAR(MinFreqHz.d) : Lower frequency search boundary in Hz (default: 60.0)
+  ; VAR(MaxFreqHz.d) : Upper frequency search boundary in Hz (default: 800.0)
+  ; VAR(Threshold.d) : Confidence threshold for peak validation (default: 0.80; typically 0.70..0.90)
+  ; RET.d : Detected fundamental frequency in Hz, or 0.0 if unpitched/silent
+  ; ============================================================================
   Procedure.d Detect_Pitch_ACF(Array Signal.d(1), Length.i, SampleRate.d, MinFreqHz.d = 60.0, MaxFreqHz.d = 800.0, Threshold.d = 0.80)
     Protected.i I, lag, minLag, maxLag, bestLag
     Protected.d sumSquares = 0.0, rms, r_zero, r_lag, maxR
@@ -3213,14 +3841,16 @@ Module DSP
   ;    - Best For:     Final audio exporting, offline resampling, or mastering quality.
   ;===================================================================================
 
-  ; ----------------------------------------------------------------------
-  ; Interpolates a single value using Nearest Neighbor interpolation.
-  ; No calculation between points. Maximum lo-fi aliasing, ideal for retro SFX engines.
-  ;
-  ; Signal(): The source 1D audio array containing raw double-precision samples.
-  ; Count:    Total number of samples available in the array.
-  ; Index:    The continuous floating-point read position (fractional index).
-  ; ----------------------------------------------------------------------
+  ; ============================================================================
+  ; NAME: Interpolate_Nearest
+  ; DESC: Interpolates a single sample value at a fractional read position using
+  ; DESC: Nearest-Neighbor (zero-order hold) lookup. Produces maximum lo-fi
+  ; DESC: aliasing, ideal for retro sound effect engines.
+  ; VAR(Signal.d(1)) : Source 1D audio array containing double-precision samples
+  ; VAR(Count.i) : Total number of samples available in the array
+  ; VAR(Index.d) : Continuous floating-point read position (fractional index)
+  ; RET.d : Interpolated sample value at the nearest integer index
+  ; ============================================================================
   Procedure.d Interpolate_Nearest(Array Signal.d(1), Count.i, Index.d)
     ; Round to the nearest integer index
     Protected Idx.i = Round(Index, #PB_Round_Nearest)
@@ -3233,14 +3863,16 @@ Module DSP
     EndIf
   EndProcedure
   
-  ; ----------------------------------------------------------------------
-  ; Interpolates a single value between samples using linear interpolation (Lerp).
-  ; Fast 2-point kernel. Useful as a high-performance fallback or for lo-fi art styles.
-  ;
-  ; Signal(): The source 1D audio array containing raw double-precision samples.
-  ; Count:    Total number of samples available in the array.
-  ; Index:    The continuous floating-point read position (fractional index).
-  ; ----------------------------------------------------------------------
+  ; ============================================================================
+  ; NAME: Interpolate_Linear
+  ; DESC: Interpolates a single sample value at a fractional read position using
+  ; DESC: fast 2-point linear interpolation (Lerp). Useful as a low-overhead
+  ; DESC: fallback or for lo-fi audio processing.
+  ; VAR(Signal.d(1)) : Source 1D audio array containing double-precision samples
+  ; VAR(Count.i) : Total number of samples available in the array
+  ; VAR(Index.d) : Continuous floating-point read position (fractional index)
+  ; RET.d : Linearly interpolated sample value
+  ; ============================================================================
   Procedure.d Interpolate_Linear(Array Signal.d(1), Count.i, Index.d)
     Protected Idx.i = Int(Index)      ; Integer part of the index
     Protected t.d   = Index - Idx     ; Fractional part [0..~1]
@@ -3262,15 +3894,17 @@ Module DSP
     ProcedureReturn p1 + t * (p2 - p1)
   EndProcedure
 
-  ; ----------------------------------------------------------------------
-  ; Interpolates a single value between samples using a 3rd-order Lagrange polynomial.
-  ; This allows fractional lookups (e.g., 5.37) for continuous resampling and vScope drawing.
-  ;
-  ; Signal(): The source 1D audio array containing raw double-precision samples.
-  ; Count:    Total number of samples available in the array.
-  ; Index:    The continuous floating-point read position (fractional index).
-  ; ----------------------------------------------------------------------
-  Procedure.d Interpolate_Lagrange3(Array Signal.d(1), Count.i, Index.d)
+  ; ============================================================================
+  ; NAME: Interpolate_Lagrange3
+  ; DESC: Interpolates a single sample value at a fractional read position using
+  ; DESC: a 4-point (3rd-order) Lagrange polynomial for smooth continuous
+  ; DESC: resampling, fractional delay lines, and waveform rendering.
+  ; VAR(Signal.d(1)) : Source 1D audio array containing double-precision samples
+  ; VAR(Count.i) : Total number of samples available in the array
+  ; VAR(Index.d) : Continuous floating-point read position (fractional index)
+  ; RET.d : 3rd-order Lagrange interpolated sample value
+  ; ============================================================================
+   Procedure.d Interpolate_Lagrange3(Array Signal.d(1), Count.i, Index.d)
     Protected Idx.i = Int(Index)      ; Integer part of the index
     Protected t.d   = Index - Idx     ; Fractional part [0..~1]
     
@@ -3299,15 +3933,17 @@ Module DSP
     ProcedureReturn (c0 * p0) + (c1 * p1) + (c2 * p2) + (c3 * p3)
   EndProcedure
   
-  ; ----------------------------------------------------------------------
-  ; Interpolates a single value using a 3rd-order Hermite spline.
-  ; Standard for music samplers. Smooth transitions with a warm, analog-like top-end roll-off.
-  ;
-  ; Signal(): The source 1D audio array containing raw double-precision samples.
-  ; Count:    Total number of samples available in the array.
-  ; Index:    The continuous floating-point read position (fractional index).
-  ; ----------------------------------------------------------------------
-  Procedure.d Interpolate_Hermite(Array Signal.d(1), Count.i, Index.d)
+  ; ============================================================================
+  ; NAME: Interpolate_Hermite
+  ; DESC: Interpolates a single sample value at a fractional read position using
+  ; DESC: a 4-point, 3rd-order Hermite spline. Standard for music samplers,
+  ; DESC: providing smooth transitions with a warm, analog-like top-end roll-off.
+  ; VAR(Signal.d(1)) : Source 1D audio array containing double-precision samples
+  ; VAR(Count.i) : Total number of samples available in the array
+  ; VAR(Index.d) : Continuous floating-point read position (fractional index)
+  ; RET.d : 3rd-order Hermite spline interpolated sample value
+  ; ============================================================================
+   Procedure.d Interpolate_Hermite(Array Signal.d(1), Count.i, Index.d)
     Protected Idx.i = Int(Index)      ; Integer part of the index
     Protected t.d   = Index - Idx     ; Fractional part [0..~1]
     
@@ -3339,14 +3975,16 @@ Module DSP
     ProcedureReturn (c0 * t3) + (c1 * t2) + (c2 * t) + c3
   EndProcedure
 
-  ; ----------------------------------------------------------------------
-  ; Interpolates a single value using a Windowed Sinc (Lanczos) kernel.
-  ; 8-point high-quality reconstruction. Maximum anti-aliasing for pristine audio.
-  ;
-  ; Signal(): The source 1D audio array containing raw double-precision samples.
-  ; Count:    Total number of samples available in the array.
-  ; Index:    The continuous floating-point read position (fractional index).
-  ; ----------------------------------------------------------------------
+  ; ============================================================================
+  ; NAME: Interpolate_Sinc
+  ; DESC: Interpolates a single sample value at a fractional read position using
+  ; DESC: an 8-point Windowed-Sinc (Lanczos) kernel for high-precision audio
+  ; DESC: reconstruction and maximum anti-aliasing.
+  ; VAR(Signal.d(1)) : Source 1D audio array containing double-precision samples
+  ; VAR(Count.i) : Total number of samples available in the array
+  ; VAR(Index.d) : Continuous floating-point read position (fractional index)
+  ; RET.d : Windowed-Sinc interpolated sample value
+  ; ============================================================================
   Procedure.d Interpolate_Sinc(Array Signal.d(1), Count.i, Index.d)
     Protected Idx.i = Int(Index)
     Protected t.d   = Index - Idx
@@ -3396,12 +4034,15 @@ Module DSP
   ;- LFO Lo Frequency Oscillator
   ;- ----------------------------------------------------------------------
     
-  ; ----------------------------------------------------------------------
-  ; Initializes or updates the LFO parameters
-  ; SampleRate: e.g., 44100.0
-  ; Frequency:  Modulation speed in Hz (typically 0.1 Hz to 5.0 Hz for Chorus/Flanger)
-  ; ----------------------------------------------------------------------
-  
+  ; ============================================================================
+  ; NAME: LFO_Init
+  ; DESC: Initializes or updates the Low-Frequency Oscillator (LFO) phase
+  ; DESC: increment based on the sampling rate and target modulation frequency.
+  ; VAR(*State.TLfoState) : Pointer to the LFO state structure
+  ; VAR(SampleRate.d) : Sampling rate of the audio signal in Hz (e.g., 44100.0)
+  ; VAR(Frequency.d) : Modulation frequency in Hz (typically 0.1 Hz to 5.0 Hz)
+  ; RET : None (Void)
+  ; ============================================================================
   Procedure LFO_Init(*State.TLfoState, SampleRate.d, Frequency.d)
     If SampleRate > 0.0
       ; Calculate how much the phase advances with each single sample
@@ -3410,10 +4051,13 @@ Module DSP
     EndIf
   EndProcedure
   
-  ; ----------------------------------------------------------------------
-  ; Advances the LFO by one sample step and returns the current wave value.
-  ; Returns a value normalized between -1.0 and +1.0.
-  ; ----------------------------------------------------------------------
+  ; ============================================================================
+  ; NAME: LFO_NextSine
+  ; DESC: Advances the Low-Frequency Oscillator (LFO) phase by one sample step
+  ; DESC: and returns the next normalized sine wave value.
+  ; VAR(*State.TLfoState) : Pointer to the LFO state structure
+  ; RET.d : Current sine wave amplitude normalized between -1.0 and +1.0
+  ; ============================================================================
   Procedure.d LFO_NextSine(*State.TLfoState)
     ; 1. Calculate the current sine output based on the 0.0-1.0 phase range
     Protected Value.d = Sin(*State\Phase * 2.0 * #PI)
@@ -3550,129 +4194,878 @@ Module DSP
     
     ProcedureReturn sig
   EndProcedure
+  
+  ;- ----------------------------------------------------------------------
+  ;- Spectral AI & Feature Extraction
+  ;- ----------------------------------------------------------------------
+  
+  ; ============================================================================
+  ; SPECTRAL AI & FEATURE EXTRACTION
+  ; ============================================================================
+  ; Purpose:
+  ;   This section provides domain-specific spectral transformations and compact
+  ;   feature extractors designed for Machine Learning (ML), Neural Networks,
+  ;   audio classification, and predictive maintenance (anomaly detection).
+  ;
+  ; Included Transforms & Features:
+  ;   - Power Cepstrum (PowerCepstrum_Split):
+  ;     Computes IFFT(Log(|FFT(x)|^2)), mapping the spectrum back into the
+  ;     "quefrency" domain. Highlights periodic spectral structures such as
+  ;     harmonic series, pitch, gear-mesh sidebands, and acoustic echoes as
+  ;     distinct, sharp peaks.
+  ;
+  ;   - Discrete Cosine Transform (DCT_II):
+  ;     Orthonormal Type-II DCT (matching SciPy/PyTorch standards). Compresses
+  ;     and decorrelates spectral energy distributions into compact coefficients.
+  ;
+  ;   - Mel-Frequency Cepstral Coefficients (ComputeMFCC & ExtractMFCCMatrix_STFT):
+  ;     Maps linear FFT magnitudes onto the perceptual Mel scale using triangular
+  ;     filterbanks, applies logarithmic compression, and decorrelates via DCT-II.
+  ;     ExtractMFCCMatrix_STFT slides an overlapping STFT window across an entire
+  ;     1D audio buffer to output a ready-to-use 2D [Frame, Coeff] matrix.
+  ;
+  ;   - Spectral Shape Descriptors (ComputeSpectralDescriptors):
+  ;     Extracts physical energy distribution metrics (Centroid, Bandwidth,
+  ;     Rolloff, and Flatness / Wiener entropy) in a single pass.
+  ;
+  ;   - Temporal Derivatives & Normalization (ComputeDeltaFeatures, NormalizeFeatures_CMVN):
+  ;     Computes frame-to-frame velocity (Delta) and acceleration (Delta-Delta)
+  ;     via regression, and applies Z-Score / CMVN standardization to make
+  ;     feature matrices invariant to volume and microphone bias.
+  ; ============================================================================
+
+  ; ============================================================================
+  ; NAME: PowerCepstrum_Split
+  ; DESC: Computes the real Power Cepstrum of a time-domain signal block.
+  ; DESC: Formula: Re( IFFT( Log( |FFT(x)|^2 + 1e-12 ) ) )
+  ; VAR(InputSignal.d(1)) : Raw input signal array (time domain, real values)
+  ; VAR(OutCepstrum.d(1)) : Output array receiving the real cepstrum values
+  ; VAR(N.i) : Number of samples (must be a power of 2, > 2)
+  ; RET.i : #True on success, #False if N is invalid
+  ; ============================================================================
+  ; USE CASE (PowerCepstrum_Split):
+  ;   Predictive Maintenance & Echo/Pitch Detection.
+  ;   When analyzing vibration data from rotating machinery (e.g., gearboxes or
+  ;   bearings), periodic spectral sidebands collapse into a single sharp peak
+  ;   at the fault's quefrency. Also used to detect acoustic echoes or human pitch.
+  ; ============================================================================
+  Procedure.i PowerCepstrum_Split(Array InputSignal.d(1), Array OutCepstrum.d(1), N.i)
+    Protected i.i, magSq.d
+    Protected Dim TempIm.d(0)
+  
+    If N <= 2 Or (N & (N - 1)) <> 0
+      ProcedureReturn #False
+    EndIf
+  
+    Dim OutCepstrum(N - 1)
+    Dim TempIm(N - 1)
+  
+    For i = 0 To N - 1
+      OutCepstrum(i) = InputSignal(i)
+      TempIm(i) = 0.0
+    Next
+  
+    ; 1. Forward FFT
+    FFT_Radix2_Split(OutCepstrum(), TempIm(), N)
+  
+    ; 2. Log of Power Spectrum (with small epsilon to prevent Log(0))
+    For i = 0 To N - 1
+      magSq = OutCepstrum(i) * OutCepstrum(i) + TempIm(i) * TempIm(i)
+      OutCepstrum(i) = Log(magSq + 1e-12)
+      TempIm(i) = 0.0
+    Next
+  
+    ; 3. Inverse FFT back to Quefrency domain
+    IFFT_Radix2_Split(OutCepstrum(), TempIm(), N)
+  
+    ; Scale by 1/N so amplitudes remain independent of block size
+    For i = 0 To N - 1
+      OutCepstrum(i) / N
+    Next
+  
+    ProcedureReturn #True
+  EndProcedure
+  
+  ; ============================================================================
+  ; NAME: DCT_II
+  ; DESC: Computes the orthonormal Discrete Cosine Transform (Type-II).
+  ; DESC: Matches SciPy/PyTorch ortho-normalized DCT-II for ML compatibility.
+  ; VAR(InputData.d(1)) : Input array of length N
+  ; VAR(OutDCT.d(1)) : Output array receiving the DCT coefficients
+  ; VAR(N.i) : Number of elements (must be > 0)
+  ; RET.i : #True on success, #False if N <= 0
+  ; ============================================================================
+  ; USE CASE (DCT_II):
+  ;   Spectral Data Compression & Decorrelation.
+  ;   Concentrates the main energy of a signal or Mel-band vector into the first
+  ;   few coefficients while removing correlation between adjacent bands—ideal
+  ;   for reducing input dimensionality before feeding small ML models.
+  ; ============================================================================
+  Procedure.i DCT_II(Array InputData.d(1), Array OutDCT.d(1), N.i)
+    Protected k.i, I.i
+    Protected sum.d, scale0.d, scaleK.d, factor.d
+  
+    If N <= 0
+      ProcedureReturn #False
+    EndIf
+  
+    Dim OutDCT(N - 1)
+  
+    scale0 = Sqr(1.0 / N)
+    scaleK = Sqr(2.0 / N)
+    factor = #PI / N
+  
+    For k = 0 To N - 1
+      sum = 0.0
+      For I = 0 To N - 1
+        sum + InputData(I) * Cos(factor * (I + 0.5) * k)
+      Next
+  
+      If k = 0
+        OutDCT(k) = sum * scale0
+      Else
+        OutDCT(k) = sum * scaleK
+      EndIf
+    Next
+  
+    ProcedureReturn #True
+  EndProcedure
+  
+  ; ============================================================================
+  ; NAME: ComputeMFCC
+  ; DESC: Extracts Mel-Frequency Cepstral Coefficients (MFCC) from a linear
+  ; DESC: magnitude spectrum (0 .. Nyquist, length N_FFT/2 + 1).
+  ; VAR(MagSpectrum.d(1)) : Linear FFT magnitudes (bins 0 to N_FFT/2)
+  ; VAR(OutMFCC.d(1)) : Output array receiving NumCoeffs MFCC values
+  ; VAR(N_FFT.i) : Original FFT size (must be a power of 2, > 2)
+  ; VAR(SampleRate.d) : Sampling rate in Hz (e.g. 16000.0 or 44100.0)
+  ; VAR(NumMelBands.i) : Number of triangular Mel filter bands (default: 26)
+  ; VAR(NumCoeffs.i) : Number of cepstral coefficients to keep (default: 13)
+  ; VAR(MinFreq.d) : Lower frequency bound in Hz (default: 0.0)
+  ; VAR(MaxFreq.d) : Upper frequency bound in Hz (0.0 = Nyquist)
+  ; RET.i : #True on success, #False on invalid parameters
+  ; ============================================================================
+  ; USE CASE (ComputeMFCC):
+  ;   Single-Frame Timbre & Voice Classification.
+  ;   Extracts a compact vocal-tract / timbre fingerprint from a single FFT frame
+  ;   (e.g., for real-time keyword spotting, speaker identification, or live
+  ;   instrument recognition).
+  ; ============================================================================
+ Procedure.i ComputeMFCC(Array MagSpectrum.d(1), Array OutMFCC.d(1), N_FFT.i, SampleRate.d, NumMelBands.i = 26, NumCoeffs.i = 13, MinFreq.d = 0.0, MaxFreq.d = 0.0)
+    Protected m.i, k.i, halfFFT.i
+    Protected melMin.d, melMax.d, melStep.d, melCurrent.d, hzCurrent.d
+    Protected binLeft.d, binCenter.d, binRight.d, weight.d, energy.d, powerSpec.d
+  
+    If N_FFT <= 2 Or (N_FFT & (N_FFT - 1)) <> 0 Or SampleRate <= 0.0
+      ProcedureReturn #False
+    EndIf
+    If NumMelBands < 1 Or NumCoeffs < 1 Or NumCoeffs > NumMelBands
+      ProcedureReturn #False
+    EndIf
+  
+    If MaxFreq <= 0.0 Or MaxFreq > SampleRate * 0.5
+      MaxFreq = SampleRate * 0.5
+    EndIf
+    If MinFreq < 0.0 Or MinFreq >= MaxFreq
+      ProcedureReturn #False
+    EndIf
+  
+    halfFFT = N_FFT / 2
+  
+    ; 1. Convert Hz bounds to Mel scale: Mel(f) = 2595 * Log10(1 + f / 700)
+    melMin = 2595.0 * Log10(1.0 + MinFreq / 700.0)
+    melMax = 2595.0 * Log10(1.0 + MaxFreq / 700.0)
+    melStep = (melMax - melMin) / (NumMelBands + 1)
+  
+    ; Calculate FFT bin positions for the (NumMelBands + 2) Mel points
+    Protected Dim MelBins.d(NumMelBands + 1)
+    For m = 0 To NumMelBands + 1
+      melCurrent = melMin + m * melStep
+      hzCurrent  = 700.0 * (Pow(10.0, melCurrent / 2595.0) - 1.0)
+      MelBins(m) = (N_FFT + 1) * hzCurrent / SampleRate
+    Next
+  
+    ; 2. Apply triangular Mel filterbank to the Power Spectrum
+    Protected Dim LogMelEnergies.d(NumMelBands - 1)
+    For m = 1 To NumMelBands
+      binLeft   = MelBins(m - 1)
+      binCenter = MelBins(m)
+      binRight  = MelBins(m + 1)
+      energy    = 0.0
+  
+      For k = 0 To halfFFT
+        If k >= binLeft And k <= binRight
+          If k < binCenter
+            weight = (k - binLeft) / (binCenter - binLeft)
+          ElseIf k > binCenter
+            weight = (binRight - k) / (binRight - binCenter)
+          Else
+            weight = 1.0
+          EndIf
+  
+          powerSpec = MagSpectrum(k) * MagSpectrum(k)
+          energy + powerSpec * weight
+        EndIf
+      Next
+  
+      ; Log compression (with floor to avoid Log(0))
+      LogMelEnergies(m - 1) = Log(energy + 1e-12)
+    Next
+  
+    ; 3. Apply DCT-II to decorrelate Mel energies into MFCCs
+    Protected Dim AllDCT.d(0)
+    If Not DCT_II(LogMelEnergies(), AllDCT(), NumMelBands)
+      ProcedureReturn #False
+    EndIf
+  
+    ; 4. Copy the first NumCoeffs coefficients to output
+    Dim OutMFCC(NumCoeffs - 1)
+    For k = 0 To NumCoeffs - 1
+      OutMFCC(k) = AllDCT(k)
+    Next
+  
+    ProcedureReturn #True
+  EndProcedure
+  
+  ; ============================================================================
+  ; NAME: ComputeSpectralDescriptors
+  ; DESC: Computes core spectral shape descriptors (Centroid, Bandwidth, Rolloff,
+  ; DESC: and Flatness) from a linear FFT magnitude spectrum in a single pass.
+  ; VAR(MagSpectrum.d(1)) : Linear FFT magnitudes (bins 0 to N_FFT/2)
+  ; VAR(*OutDesc.TSpectralDescriptors) : Pointer to output structure
+  ; VAR(N_FFT.i) : Original FFT size (must be > 2 and power of 2)
+  ; VAR(SampleRate.d) : Sampling rate in Hz (e.g. 16000.0 or 44100.0)
+  ; VAR(RolloffPercent.d) : Energy threshold for Spectral Rolloff (0.0 .. 1.0, default: 0.85)
+  ; RET.i : #True on success, #False on invalid parameters
+  ; ============================================================================
+  ; USE CASE (ComputeSpectralDescriptors):
+  ;   Anomaly Detection & Timbre Brightness Tracking.
+  ;   Summarizes the physical energy shape of a spectrum in four numbers: e.g.,
+  ;   detecting bearing wear via rising Centroid/Rolloff, or distinguishing tonal
+  ;   alerts from broadband white noise via Spectral Flatness.
+  ; ============================================================================
+  Procedure.i ComputeSpectralDescriptors(Array MagSpectrum.d(1), *OutDesc.TSpectralDescriptors, N_FFT.i, SampleRate.d, RolloffPercent.d = 0.85)
+    Protected k.i, halfFFT.i, numBins.i
+    Protected freq.d, freqStep.d, mag.d, power.d
+    Protected sumMag.d, sumWeightedFreq.d, sumPower.d, sumLogPower.d
+    Protected varianceSum.d, diff.d
+    Protected rolloffThreshold.d, cumulativePower.d, rolloffFound.i
+    Protected geoMean.d, arithMean.d
+  
+    If Not mac_IsPowerOf2(N_FFT) Or *OutDesc = #Null Or SampleRate <= 0.0
+      ProcedureReturn #False
+    EndIf
+    If RolloffPercent <= 0.0 Or RolloffPercent > 1.0
+      ProcedureReturn #False
+    EndIf
+  
+    halfFFT  = N_FFT / 2
+    numBins  = halfFFT + 1
+    freqStep = SampleRate / N_FFT
+  
+    ; 1. First pass: accumulate magnitude, power, weighted frequencies, and log-power
+    For k = 0 To halfFFT
+      freq  = k * freqStep
+      mag   = MagSpectrum(k)
+      power = mag * mag
+  
+      sumMag          + mag
+      sumWeightedFreq + (freq * mag)
+      sumPower        + power
+      sumLogPower     + Log(power + 1e-12) ; Epsilon prevents Log(0) on silent bins
+    Next
+  
+    ; Handle silent frames gracefully to avoid division by zero
+    If sumMag <= 1e-12 Or sumPower <= 1e-12
+      *OutDesc\Centroid  = 0.0
+      *OutDesc\Bandwidth = 0.0
+      *OutDesc\Rolloff   = 0.0
+      *OutDesc\Flatness  = 0.0
+      ProcedureReturn #True
+    EndIf
+  
+    ; 2. Spectral Centroid (weighted mean frequency in Hz)
+    *OutDesc\Centroid = sumWeightedFreq / sumMag
+  
+    ; 3. Spectral Flatness (ratio of geometric mean to arithmetic mean of power spectrum)
+    geoMean   = Exp(sumLogPower / numBins)
+    arithMean = sumPower / numBins
+    *OutDesc\Flatness = geoMean / arithMean
+  
+    ; 4. Second pass: compute Spectral Bandwidth and Spectral Rolloff
+    rolloffThreshold = sumPower * RolloffPercent
+    cumulativePower  = 0.0
+    rolloffFound     = #False
+  
+    For k = 0 To halfFFT
+      freq  = k * freqStep
+      mag   = MagSpectrum(k)
+      power = mag * mag
+  
+      ; Accumulate variance around the centroid
+      diff = freq - *OutDesc\Centroid
+      varianceSum + (diff * diff * mag)
+  
+      ; Find frequency bin where cumulative energy reaches RolloffPercent
+      If Not rolloffFound
+        cumulativePower + power
+        If cumulativePower >= rolloffThreshold
+          *OutDesc\Rolloff = freq
+          rolloffFound = #True
+        EndIf
+      EndIf
+    Next
+  
+    *OutDesc\Bandwidth = Sqr(varianceSum / sumMag)
+  
+    ProcedureReturn #True
+  EndProcedure
+  
+  ; ============================================================================
+  ; NAME: ComputeDeltaFeatures
+  ; DESC: Computes temporal derivatives (Delta / velocity features) across a
+  ; DESC: sequence of feature frames using standard regression over a symmetric
+  ; DESC: context window. Edge frames are padded by repeating boundary values.
+  ; VAR(Features.d(2)) : Input 2D feature matrix [0..NumFrames-1, 0..NumCoeffs-1]
+  ; VAR(OutDelta.d(2)) : Output 2D matrix receiving the computed Delta features
+  ; VAR(NumFrames.i) : Total number of time frames (must be >= 1)
+  ; VAR(NumCoeffs.i) : Number of features per frame (e.g. 13 for MFCCs)
+  ; VAR(WindowWidth.i) : Context half-window size N (default: 2 -> 5-frame span)
+  ; RET.i : #True on success, #False on invalid parameters
+  ; ============================================================================
+  ; USE CASE (ComputeDeltaFeatures):
+  ;   Capturing Temporal Dynamics (Speech & Transient Events).
+  ;   Static MFCCs only describe a frozen snapshot. Computing Delta (velocity) and
+  ;   Delta-Delta (acceleration) allows ML models to recognize spoken consonants,
+  ;   musical note onsets, or sudden mechanical impacts over time.
+  ; ============================================================================
+  Procedure.i ComputeDeltaFeatures(Array Features.d(2), Array OutDelta.d(2), NumFrames.i, NumCoeffs.i, WindowWidth.i = 2)
+    Protected t.i, c.i, n.i
+    Protected idxPlus.i, idxMinus.i
+    Protected denominator.d, numerator.d
+  
+    If NumFrames < 1 Or NumCoeffs < 1 Or WindowWidth < 1
+      ProcedureReturn #False
+    EndIf
+  
+    Dim OutDelta(NumFrames - 1, NumCoeffs - 1)
+  
+    ; 1. Compute regression denominator: 2 * Sum_{n=1..N}( n^2 )
+    denominator = 0.0
+    For n = 1 To WindowWidth
+      denominator + (n * n)
+    Next
+    denominator * 2.0
+  
+    ; 2. Compute Delta for each frame t and each feature coefficient c
+    For t = 0 To NumFrames - 1
+      For c = 0 To NumCoeffs - 1
+        numerator = 0.0
+  
+        For n = 1 To WindowWidth
+          ; Clamp indices at sequence boundaries (replicate edge padding)
+          idxPlus = t + n
+          If idxPlus >= NumFrames
+            idxPlus = NumFrames - 1
+          EndIf
+  
+          idxMinus = t - n
+          If idxMinus < 0
+            idxMinus = 0
+          EndIf
+  
+          numerator + n * (Features(idxPlus, c) - Features(idxMinus, c))
+        Next
+  
+        OutDelta(t, c) = numerator / denominator
+      Next
+    Next
+  
+    ProcedureReturn #True
+  EndProcedure
+  
+  ; ============================================================================
+  ; NAME: NormalizeFeatures_CMVN
+  ; DESC: Applies Cepstral Mean and Variance Normalization (CMVN / Z-Score)
+  ; DESC: in-place across time frames for each feature coefficient independently.
+  ; DESC: Centers each feature channel to zero mean and unit variance (std = 1),
+  ; DESC: making features invariant to volume, gain, and microphone transfer bias.
+  ; VAR(Features.d(2)) : 2D feature matrix [0..NumFrames-1, 0..NumCoeffs-1] (In-Place)
+  ; VAR(NumFrames.i) : Total number of time frames (must be >= 2 for variance)
+  ; VAR(NumCoeffs.i) : Number of features per frame (e.g. 13 or 39)
+  ; VAR(NormalizeVariance.i) : #True for Z-Score (mean + std), #False for mean-only (CMN)
+  ; RET.i : #True on success, #False on invalid parameters
+  ; ============================================================================
+  Procedure.i NormalizeFeatures_CMVN(Array Features.d(2), NumFrames.i, NumCoeffs.i, NormalizeVariance.i = #True)
+    Protected t.i, c.i
+    Protected sum.d, mean.d, diff.d, sqDiffSum.d, stdDev.d
+  
+    If NumFrames < 1 Or NumCoeffs < 1
+      ProcedureReturn #False
+    EndIf
+    If NormalizeVariance And NumFrames < 2
+      ProcedureReturn #False
+    EndIf
+  
+    For c = 0 To NumCoeffs - 1
+      ; 1. Compute mean across all time frames for coefficient c
+      sum = 0.0
+      For t = 0 To NumFrames - 1
+        sum + Features(t, c)
+      Next
+      mean = sum / NumFrames
+  
+      ; 2. Mean subtraction only (CMN)
+      If Not NormalizeVariance
+        For t = 0 To NumFrames - 1
+          Features(t, c) - mean
+        Next
+        Continue
+      EndIf
+  
+      ; 3. Compute standard deviation across all time frames
+      sqDiffSum = 0.0
+      For t = 0 To NumFrames - 1
+        diff = Features(t, c) - mean
+        sqDiffSum + (diff * diff)
+      Next
+      stdDev = Sqr(sqDiffSum / NumFrames)
+  
+      ; 4. Apply Z-Score standardization (guard against constant/silent channels)
+      If stdDev > 1e-12
+        For t = 0 To NumFrames - 1
+          Features(t, c) = (Features(t, c) - mean) / stdDev
+        Next
+      Else
+        For t = 0 To NumFrames - 1
+          Features(t, c) = 0.0
+        Next
+      EndIf
+    Next
+  
+    ProcedureReturn #True
+  EndProcedure
+  
+  ; ============================================================================
+  ; NAME: ExtractMFCCMatrix_STFT
+  ; DESC: Slides an overlapping analysis window across a 1D audio buffer,
+  ; DESC: computes the FFT magnitude spectrum per frame, and extracts MFCCs
+  ; DESC: into a 2D matrix [FrameIndex, CoeffIndex] ready for ML/AI models.
+  ; VAR(AudioSignal.d(1)) : Input 1D audio sample array
+  ; VAR(NumSamples.i) : Total number of samples to process
+  ; VAR(SampleRate.d) : Audio sampling rate in Hz (e.g. 16000.0 or 44100.0)
+  ; VAR(OutMFCCMatrix.d(2)) : Output 2D matrix [0..NumFrames-1, 0..NumCoeffs-1]
+  ; VAR(WindowSize.i) : FFT frame size (must be > 2 and power of 2, default: 512)
+  ; VAR(HopSize.i) : Step size between frames in samples (default: 256)
+  ; VAR(NumMelBands.i) : Number of Mel filter bands (default: 26)
+  ; VAR(NumCoeffs.i) : Number of MFCC coefficients per frame (default: 13)
+  ; VAR(ApplyHanning.i) : #True to apply a Hanning window per frame (default: #True)
+  ; RET.i : Number of extracted frames (> 0) on success, or 0 on failure
+  ; ============================================================================
+  ; USE CASE (ExtractMFCCMatrix_STFT):
+  ;   End-to-End Audio Buffer Preparation for Neural Networks (CNNs / RNNs).
+  ;   Converts an entire raw audio recording (e.g., a 2-second voice command or
+  ;   machine sound clip) into a 2D [Time x Feature] matrix ready for ML inference
+  ;   or training dataset export.
+  ; ============================================================================
+  Procedure.i ExtractMFCCMatrix_STFT(Array AudioSignal.d(1), NumSamples.i, SampleRate.d, Array OutMFCCMatrix.d(2), WindowSize.i = 512, HopSize.i = 256, NumMelBands.i = 26, NumCoeffs.i = 13, ApplyHanning.i = #True)
+    Protected numFrames.i, halfFFT.i, frame.i, i.i, c.i, startIdx.i
+    Protected Dim Window.d(WindowSize - 1)
+    Protected Dim FrameRe.d(WindowSize - 1)
+    Protected Dim FrameIm.d(WindowSize - 1)
+    Protected Dim MagSpec.d(WindowSize / 2)
+    Protected Dim FrameMFCC.d(0)
+  
+    If Not mac_IsPowerOf2(WindowSize) Or HopSize < 1 Or NumSamples < WindowSize Or SampleRate <= 0.0
+      ProcedureReturn 0
+    EndIf
+    If NumMelBands < 1 Or NumCoeffs < 1 Or NumCoeffs > NumMelBands
+      ProcedureReturn 0
+    EndIf
+  
+    numFrames = 1 + (NumSamples - WindowSize) / HopSize
+    halfFFT   = WindowSize / 2
+  
+    ; Precompute Hanning window weights once for speed
+    If ApplyHanning
+      For i = 0 To WindowSize - 1
+        Window(i) = 0.5 * (1.0 - Cos(2.0 * #PI * i / (WindowSize - 1)))
+      Next
+    Else
+      For i = 0 To WindowSize - 1
+        Window(i) = 1.0
+      Next
+    EndIf
+  
+    Dim OutMFCCMatrix(numFrames - 1, NumCoeffs - 1)
+  
+    ; Slide window across the audio buffer
+    For frame = 0 To numFrames - 1
+      startIdx = frame * HopSize
+  
+      For i = 0 To WindowSize - 1
+        FrameRe(i) = AudioSignal(startIdx + i) * Window(i)
+        FrameIm(i) = 0.0
+      Next
+  
+      FFT_Radix2_Split(FrameRe(), FrameIm(), WindowSize)
+  
+      For i = 0 To halfFFT
+        MagSpec(i) = Sqr(FrameRe(i) * FrameRe(i) + FrameIm(i) * FrameIm(i))
+      Next
+  
+      If Not ComputeMFCC(MagSpec(), FrameMFCC(), WindowSize, SampleRate, NumMelBands, NumCoeffs)
+        ProcedureReturn 0
+      EndIf
+  
+      For c = 0 To NumCoeffs - 1
+        OutMFCCMatrix(frame, c) = FrameMFCC(c)
+      Next
+    Next
+  
+    ProcedureReturn numFrames
+  EndProcedure
 
 EndModule
 
+
 ;- ----------------------------------------------------------------------
-;- Test Code
+;- Unit Test Code
 ;  ----------------------------------------------------------------------
 
 CompilerIf #PB_Compiler_IsMainFile
   EnableExplicit
   
-  ; (Falls du die FFT-Prozedur in ein Modul namens 'DSP' gepackt hast)
   UseModule DSP
   
   Procedure show(r.i, txt.s, Array buf.Complex::TComplex(1))
-    Protected I
+    Protected i.i
     Debug txt
-    For I = 0 To ArraySize(buf())
-      ; Ausgabe von Real- und Imaginärteil
-      Debug "[" + Str(I) + "] " + StrD(buf(I)\re, 4) + " | " + StrD(buf(I)\im, 4)
+    For i = 0 To ArraySize(buf())
+      Debug "[" + Str(i) + "] " + StrD(buf(i)\re, 4) + " | " + StrD(buf(i)\im, 4)
     Next
     Debug "---------------------------------------"
   EndProcedure
   
+  ; ----------------------------------------------------------------------
+  ; 1. Test: Complex Radix-2 FFT
+  ; ----------------------------------------------------------------------
   Procedure testFFT()
-    Protected.i r, I, N
+    Protected.i r, N
     
-    ; Array-Größe festlegen (8 Elemente, Indizes 0 bis 7)
+    Debug "=== TEST 1: FFT_Radix2_cmplx ==="
     N = 8
     Dim buf.Complex::TComplex(N - 1)
   
-    ; Test-Eingangssignal definieren (ein einfaches Rechtecksignal)
+    ; Square pulse (4x 1.0, 4x 0.0)
     buf(0)\re = 1.0 
     buf(1)\re = 1.0 
     buf(2)\re = 1.0
     buf(3)\re = 1.0
-    ; Indizes 4 bis 7 bleiben automatisch auf 0.0 (Gleichanteil/Pause)
   
     r = 0
-    show(r, "--- INPUT (Zeitbereich: re, im) ---", buf())
+    show(r, "--- INPUT (Time Domain: re, im) ---", buf())
     
-    ; Da es "In-Place" rechnet, arbeiten wir direkt auf 'buf'
-    Debug "N = " + N
-    Debug "arraysize = " + ArraySize(buf())
     FFT_Radix2_cmplx(buf(), N)
     
     r + 1
-    show(r, "--- OUTPUT (Frequenzbereich mit Normierung 1/N) ---", buf())
+    show(r, "--- OUTPUT (Frequency Domain scaled by 1/N) ---", buf())
   EndProcedure
   
-  testFFT()
-CompilerEndIf
-
-
-CompilerIf #False
-  
-  ; coupling of LFO with Interplate_Lagrange for a Chorus Effect
-  ; --- INSIDE THE EFFECT LOOP (Example Concept) ---
-  
-  ; Configuration variables for a classic Chorus Effect
-  Protected BaseDelaySamples.d = 441.0  ; Base delay (10 ms at 44.1 kHz)
-  Protected ModDepthSamples.d  ; Modulation depth (amplitude of the LFO)
-  Protected LfoValue.d
-  Protected TargetDelay.d
-  Protected ReadIndex.d
-  Protected DelayedSample.d
-  
-  ; 1. Get the current position of the LFO (-1.0 to +1.0)
-  LfoValue = LFO_NextSine(@MyLfo)
-  
-  ; 2. Calculate the dynamic, fractional delay time
-  ; The delay will wobble smoothly, e.g., between 341.0 and 541.0 samples
-  TargetDelay = BaseDelaySamples + (LfoValue * ModDepthSamples)
-  
-  ; 3. Calculate the fractional read index from the past
-  ReadIndex = WriteIndex - TargetDelay
-  
-  ; Handle ring buffer warp-around
-  If ReadIndex < 0
-    ReadIndex + BufferSize
-  EndIf
-  
-  ; 4. MAGIC COMPONENT: Use your existing Lagrange engine for the fractional lookup!
-  DelayedSample = Interpolate_Lagrange3(DelayBuffer(), BufferSize, ReadIndex)
-  
-  ; 5. Mix the original dry signal with the delayed wet signal
-  OutputSignal(i) = (DrySignal(i) * 0.7) + (DelayedSample * 0.5)
-  
-  ; 6. Save the current dry sample into the history ring buffer and advance WriteIndex
-  DelayBuffer(WriteIndex) = DrySignal(i)
-  WriteIndex = (WriteIndex + 1) % BufferSize
-CompilerEndIf
-
-CompilerIf #False
-  ;===================================================================================
-  ; Proof of concept: REAL-TIME VISION-TO-AUDIO MODULATION LOOP
-  ;===================================================================================
-  
-  ; 1. ANALYZE AUDIO (Get the music's structure)
-  ; STFT windows the music buffer and outputs the clean magnitude spectrum
-  DSP::STFT(MusicSignal(), Length, WindowSize, HopSize, #FilterWindow_Hanning, 0.0, OutputMag())
-  
-  ; 2. MAP VISION TO PHASE (The Euler Projection)
-  ; Translate the camera's HUE bytes into the complex plane
-  For i = 0 To WindowSize - 1
-    ; Read the live HUE from your Color Library and convert to radians (0 to 2*PI)
-    Protected RadianPhase.d = ColorLib::GetPixelHue(i) * (#PI / 180.0)
+  ; ----------------------------------------------------------------------
+  ; 2. Test: Hilbert Transform & Envelope (Split + Complex)
+  ; ----------------------------------------------------------------------
+  Procedure testHilbert()
+    Protected N.i = 64
+    Protected i.i
+    Protected Dim Sig.d(N - 1)
+    Protected Dim OutRe.d(0)
+    Protected Dim OutIm.d(0)
+    Protected Dim Env.d(0)
+    Protected Dim CmplxSig.Complex::TComplex(N - 1)
+    Protected Dim CmplxEnv.d(0)
+    Protected expectedEnv.d
     
-    ; Combine music amplitude with camera phase
-    RealPart(i) = OutputMag(i) * Cos(RadianPhase)
-    ImagPart(i) = OutputMag(i) * Sin(RadianPhase)
-  Next i
+    Debug "=== TEST 2: Hilbert_Split, Hilbert_cmplx & Envelopes ==="
+    ; Amplitude-modulated signal: Carrier = 8 cycles, Envelope = 1 cycle (1.0 .. 2.0)
+    For i = 0 To N - 1
+      expectedEnv = 1.5 + 0.5 * Cos(2.0 * #PI * 1.0 * i / N)
+      Sig(i) = expectedEnv * Cos(2.0 * #PI * 8.0 * i / N)
+      CmplxSig(i)\re = Sig(i)
+    Next
+    
+    If Hilbert_Split(Sig(), OutRe(), OutIm(), N) And GetHilbertEnvelope_Split(Sig(), Env(), N)
+      Debug "Index | Original(Re) | Hilbert(Im) | Calc. Env | Target Env"
+      For i = 0 To 11 ; Print first 12 samples for verification
+        expectedEnv = 1.5 + 0.5 * Cos(2.0 * #PI * 1.0 * i / N)
+        Debug RSet(Str(i), 5) + " | " + 
+              RSet(StrD(OutRe(i), 4), 12) + " | " + 
+              RSet(StrD(OutIm(i), 4), 11) + " | " + 
+              RSet(StrD(Env(i), 4), 9) + " | " + 
+              StrD(expectedEnv, 4)
+      Next
+    Else
+      Debug "ERROR in Hilbert_Split!"
+    EndIf
+    
+    ; Verify Complex In-Place variant matches Split variant
+    If Hilbert_cmplx(CmplxSig(), N) And GetHilbertEnvelope_cmplx(CmplxSig(), CmplxEnv(), N)
+      Debug "Complex vs Split Envelope diff at: " + StrD(Abs(Env(5) - CmplxEnv(5)), 8)
+    Else
+      Debug "ERROR in Hilbert_cmplx!"
+    EndIf
+    Debug "---------------------------------------"
+  EndProcedure
   
-  ; 3. SYNTHESIZE SOUND (Back to the Time-Domain)
-  ; IFFT turns the geometry instantly into playable audio
-  DSP::IFFT_Radix2_Split(RealPart(), ImagPart(), WindowSize)
+  ; ----------------------------------------------------------------------
+  ; 3. Test: Power Cepstrum (Echo Detection)
+  ; ----------------------------------------------------------------------
+  Procedure testCepstrum()
+    Protected N.i = 128
+    Protected echoDelay.i = 16
+    Protected i.i
+    Protected Dim Sig.d(N - 1)
+    Protected Dim Cep.d(0)
+    
+    Debug "=== TEST 3: PowerCepstrum_Split (Echo at Delay = " + Str(echoDelay) + ") ==="
+    ; Impulse + attenuated echo after 16 samples
+    Sig(0) = 1.0
+    Sig(echoDelay) = 0.6
+    
+    If PowerCepstrum_Split(Sig(), Cep(), N)
+      Debug "Quefrency bins around expected echo (Index 14..18):"
+      For i = 14 To 18
+        Debug "Bin [" + Str(i) + "] = " + StrD(Cep(i), 5) + "  <-- Peak expected at [" + Str(echoDelay) + "]"
+      Next
+    Else
+      Debug "ERROR in PowerCepstrum_Split!"
+    EndIf
+    Debug "---------------------------------------"
+  EndProcedure
   
-  ; 4. VISUALIZE IN vSCOPE (Optional check)
-  ; Pass the fresh RealPart() to your umschaltbares vScope to see the waveform
-  ; smoothing on the screen using your Interpolate_Lagrange3 engine!
+  ; ----------------------------------------------------------------------
+  ; 4. Test: DCT-II & MFCC Feature Extraction
+  ; ----------------------------------------------------------------------
+  Procedure testDCT_and_MFCC()
+    Protected N_FFT.i = 512
+    Protected SampleRate.d = 16000.0
+    Protected i.i
+    Protected Dim TestIn.d(3)
+    Protected Dim TestDCT.d(0)
+    Protected Dim Re.d(N_FFT - 1)
+    Protected Dim Im.d(N_FFT - 1)
+    Protected Dim MagSpec.d(N_FFT / 2)
+    Protected Dim MFCC.d(0)
+    
+    Debug "=== TEST 4a: DCT_II (Orthonormality Check) ==="
+    ; Constant input [1, 1, 1, 1] -> all energy must concentrate in Bin 0 (value = 2.0)
+    For i = 0 To 3 : TestIn(i) = 1.0 : Next
+    If DCT_II(TestIn(), TestDCT(), 4)
+      For i = 0 To 3
+        Debug "DCT[" + Str(i) + "] = " + StrD(TestDCT(i), 4)
+      Next
+    EndIf
+    
+    Debug "=== TEST 4b: ComputeMFCC (440 Hz Sine at 16 kHz) ==="
+    For i = 0 To N_FFT - 1
+      Re(i) = Sin(2.0 * #PI * 440.0 * i / SampleRate)
+      Im(i) = 0.0
+    Next
+    
+    FFT_Radix2_Split(Re(), Im(), N_FFT)
+    For i = 0 To N_FFT / 2
+      MagSpec(i) = Sqr(Re(i) * Re(i) + Im(i) * Im(i))
+    Next
+    
+    If ComputeMFCC(MagSpec(), MFCC(), N_FFT, SampleRate, 26, 13)
+      For i = 0 To ArraySize(MFCC())
+        Debug "MFCC[" + RSet(Str(i), 2) + "] = " + StrD(MFCC(i), 4)
+      Next
+    Else
+      Debug "ERROR in ComputeMFCC!"
+    EndIf
+    Debug "---------------------------------------"
+  EndProcedure
+  
+  ; ----------------------------------------------------------------------
+  ; 5. Test: Spectral Descriptors (Tone vs. White Noise)
+  ; ----------------------------------------------------------------------
+  Procedure testSpectralDescriptors()
+    Protected N_FFT.i = 512
+    Protected SampleRate.d = 16000.0
+    Protected i.i
+    Protected Dim Re.d(N_FFT - 1)
+    Protected Dim Im.d(N_FFT - 1)
+    Protected Dim MagSpec.d(N_FFT / 2)
+    Protected DescTone.TSpectralDescriptors
+    Protected DescNoise.TSpectralDescriptors
+    
+    Debug "=== TEST 5: ComputeSpectralDescriptors ==="
+    
+    ; Case A: Pure 1000 Hz Sine Tone (Flatness should be ~0.0, Centroid ~1000 Hz)
+    For i = 0 To N_FFT - 1
+      Re(i) = Sin(2.0 * #PI * 1000.0 * i / SampleRate)
+      Im(i) = 0.0
+    Next
+    FFT_Radix2_Split(Re(), Im(), N_FFT)
+    For i = 0 To N_FFT / 2
+      MagSpec(i) = Sqr(Re(i) * Re(i) + Im(i) * Im(i))
+    Next
+    
+    If ComputeSpectralDescriptors(MagSpec(), @DescTone, N_FFT, SampleRate)
+      Debug "[Pure 1000 Hz Tone]"
+      Debug "  Centroid : " + StrD(DescTone\Centroid, 2) + " Hz (expected ~1000 Hz)"
+      Debug "  Bandwidth: " + StrD(DescTone\Bandwidth, 2) + " Hz"
+      Debug "  Rolloff  : " + StrD(DescTone\Rolloff, 2) + " Hz"
+      Debug "  Flatness : " + StrD(DescTone\Flatness, 6) + " (expected ~0.0)"
+    EndIf
+    
+    ; Case B: Flat White-Noise Spectrum (Flatness must be 1.0, Centroid ~4000 Hz)
+    For i = 0 To N_FFT / 2
+      MagSpec(i) = 1.0
+    Next
+    
+    If ComputeSpectralDescriptors(MagSpec(), @DescNoise, N_FFT, SampleRate)
+      Debug "[Flat White Noise Spectrum]"
+      Debug "  Centroid : " + StrD(DescNoise\Centroid, 2) + " Hz (expected ~4000 Hz)"
+      Debug "  Bandwidth: " + StrD(DescNoise\Bandwidth, 2) + " Hz"
+      Debug "  Rolloff  : " + StrD(DescNoise\Rolloff, 2) + " Hz (expected ~6800 Hz)"
+      Debug "  Flatness : " + StrD(DescNoise\Flatness, 6) + " (expected 1.0)"
+    EndIf
+    Debug "---------------------------------------"
+  EndProcedure
+  
+  ; ----------------------------------------------------------------------
+  ; 6. Test: Delta / Delta-Delta & CMVN Normalization
+  ; ----------------------------------------------------------------------
+  Procedure testDelta_and_CMVN()
+    Protected NumFrames.i = 6
+    Protected NumCoeffs.i = 2
+    Protected t.i
+    Protected Dim Feat.d(NumFrames - 1, NumCoeffs - 1)
+    Protected Dim Delta1.d(0, 0)
+    Protected Dim Delta2.d(0, 0)
+    Protected sum.d, sqSum.d, mean.d, stdDev.d
+    
+    Debug "=== TEST 6a: ComputeDeltaFeatures (Velocity & Acceleration) ==="
+    ; Channel 0: Linear ramp [0, 10, 20, 30, 40, 50] -> Constant slope (Delta = 10.0 in center)
+    ; Channel 1: Quadratic ramp [0, 1, 4, 9, 16, 25] -> Constant acceleration (Delta2 = 2.0 in center)
+    For t = 0 To NumFrames - 1
+      Feat(t, 0) = t * 10.0
+      Feat(t, 1) = t * t
+    Next
+    
+    If ComputeDeltaFeatures(Feat(), Delta1(), NumFrames, NumCoeffs, 1) And
+       ComputeDeltaFeatures(Delta1(), Delta2(), NumFrames, NumCoeffs, 1)
+      Debug "Frame | Ch0(Linear) | Delta1 | Ch1(Quad) | Delta1 | Delta2"
+      For t = 0 To NumFrames - 1
+        Debug RSet(Str(t), 5) + " | " + 
+              RSet(StrD(Feat(t, 0), 1), 11) + " | " + 
+              RSet(StrD(Delta1(t, 0), 2), 6) + " | " + 
+              RSet(StrD(Feat(t, 1), 1), 9) + " | " + 
+              RSet(StrD(Delta1(t, 1), 2), 6) + " | " + 
+              StrD(Delta2(t, 1), 2)
+      Next
+    Else
+      Debug "ERROR in ComputeDeltaFeatures!"
+    EndIf
+    
+    Debug "=== TEST 6b: NormalizeFeatures_CMVN (Z-Score Check) ==="
+    If NormalizeFeatures_CMVN(Feat(), NumFrames, NumCoeffs, #True)
+      ; Verify Channel 0 now has Mean = 0.0 and StdDev = 1.0
+      sum = 0.0
+      For t = 0 To NumFrames - 1 : sum + Feat(t, 0) : Next
+      mean = sum / NumFrames
+      
+      sqSum = 0.0
+      For t = 0 To NumFrames - 1 : sqSum + Pow(Feat(t, 0) - mean, 2) : Next
+      stdDev = Sqr(sqSum / NumFrames)
+      
+      Debug "Channel 0 after CMVN -> Mean: " + StrD(mean, 6) + " (expected 0.0), StdDev: " + StrD(stdDev, 6) + " (expected 1.0)"
+    Else
+      Debug "ERROR in NormalizeFeatures_CMVN!"
+    EndIf
+    Debug "---------------------------------------"
+  EndProcedure
+  
+    ; ----------------------------------------------------------------------
+  ; 7. Test: End-to-End STFT -> MFCC Matrix (+ Delta & CMVN Pipeline)
+  ; ----------------------------------------------------------------------
+  Procedure testExtractMFCCMatrix_STFT()
+    Protected SampleRate.d = 16000.0
+    Protected NumSamples.i = 4096 ; 256 ms audio at 16 kHz
+    Protected WindowSize.i = 512
+    Protected HopSize.i    = 256
+    Protected NumCoeffs.i  = 13
+    Protected numFrames.i, i.i, f.i
+    Protected freq.d
+    Protected Dim Audio.d(NumSamples - 1)
+    Protected Dim MFCCMatrix.d(0, 0)
+    Protected Dim Delta1.d(0, 0)
+    
+    Debug "=== TEST 7: ExtractMFCCMatrix_STFT (Full Audio Buffer Pipeline) ==="
+    
+    ; Generate synthetic audio: 440 Hz in first half, 880 Hz in second half
+    For i = 0 To NumSamples - 1
+      If i < NumSamples / 2
+        freq = 440.0
+      Else
+        freq = 880.0
+      EndIf
+      Audio(i) = 0.8 * Sin(2.0 * #PI * freq * i / SampleRate)
+    Next
+    
+    numFrames = ExtractMFCCMatrix_STFT(Audio(), NumSamples, SampleRate, MFCCMatrix(), WindowSize, HopSize, 26, NumCoeffs, #True)
+    
+    ; Expected frames: 1 + (4096 - 512) / 256 = 15 frames
+    Debug "Extracted Frames: " + Str(numFrames) + " (expected 15) x " + Str(ArraySize(MFCCMatrix(), 2) + 1) + " Coeffs"
+    
+    If numFrames > 0
+      ; Compute Delta features across the extracted matrix
+      ComputeDeltaFeatures(MFCCMatrix(), Delta1(), numFrames, NumCoeffs, 2)
+      
+      Debug "Frame | Tone   | MFCC[0] (Energy) | MFCC[1]  | MFCC[2]  | Delta1[1]"
+      For f = 0 To numFrames - 1
+        If f < numFrames / 2
+          freq = 440.0
+        Else
+          freq = 880.0
+        EndIf
+        Debug RSet(Str(f), 5) + " | " + 
+              RSet(Str(Int(freq)), 4) + "Hz | " + 
+              RSet(StrD(MFCCMatrix(f, 0), 3), 16) + " | " + 
+              RSet(StrD(MFCCMatrix(f, 1), 3), 8) + " | " + 
+              RSet(StrD(MFCCMatrix(f, 2), 3), 8) + " | " + 
+              StrD(Delta1(f, 1), 3)
+      Next
+      
+      ; Apply CMVN normalization in-place as final ML preparation step
+      If NormalizeFeatures_CMVN(MFCCMatrix(), numFrames, NumCoeffs, #True)
+        Debug "CMVN Normalization applied successfully (Frame 0, Coeff 1 = " + StrD(MFCCMatrix(0, 1), 4) + ")"
+      EndIf
+    Else
+      Debug "ERROR in ExtractMFCCMatrix_STFT!"
+    EndIf
+    Debug "---------------------------------------"
+  EndProcedure
+
+  
+  ; ======================================================================
+  ; Run Unit Tests (comment/uncomment individual suites as needed)
+  ; ======================================================================
+  testFFT()
+  testHilbert()
+  testCepstrum()
+  testDCT_and_MFCC()
+  testSpectralDescriptors()
+  testDelta_and_CMVN()
+  testExtractMFCCMatrix_STFT()
 CompilerEndIf
-; IDE Options = PureBasic 6.30 (Windows - x64)
-; CursorPosition = 255
-; FirstLine = 249
-; Folding = -------------
+
+; IDE Options = PureBasic 6.50 (Windows - x64)
+; CursorPosition = 1351
+; FirstLine = 1834
+; Folding = ----------------
 ; Optimizer
 ; CPU = 5
+; CompileSourceDirectory
