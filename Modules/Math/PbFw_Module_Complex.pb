@@ -13,7 +13,7 @@
 ;
 ; AUTHOR   :  Stefan Maag
 ; DATE     :  2023/02/27
-; VERSION  :  0.5 Developer Version
+; VERSION  :  0.51 Developer Version
 ; COMPILER :  PureBasic 6.0
 ;
 ; LICENCE  :  MIT License see https://opensource.org/license/mit/
@@ -21,17 +21,19 @@
 ; ===========================================================================
 ;{ ChangeLog:
 
-;   2026/02/28 S.Maag : CSin, CCos -> changed caclulation CSin = (e^{i z} - e^{-i z}) / (2 i)
-;   2023/12/17 S.Maag : finished the hyperbolic functions
-;                       tested CHAT-GPT to support the coding
+; 2026/12/15 S.Maag : added ArrayBatch functions and C-Backen Vector optimation
+;                     with raw C include in  PbFw_HeaderSection_C_Complex.pbi
+; 2026/02/28 S.Maag : CSin, CCos -> changed caclulation CSin = (e^{i z} - e^{-i z}) / (2 i)
+; 2023/12/17 S.Maag : finished the hyperbolic functions
+;                     tested CHAT-GPT to support the coding
 ;
-;   2023/08/27 S.Maag : As I was ready with the basic implementations
-;              I found a full implementation in Visual Basic from 2001
-;              what is based on a Fortra77 implementation (Numerical Recipes in Fortran 77)
-;              http://www.flanguasco.org/VisualBasic/VisualBasic.html
-;              Because of correct mathematical names, I decided to use this
-;              FunctionNames. I added all additional functions of the
-;              Visual Basic version (all the CSin, CCos, CTan, CAsin ...)
+; 2023/08/27 S.Maag : As I was ready with the basic implementations
+;            I found a full implementation in Visual Basic from 2001
+;            what is based on a Fortra77 implementation (Numerical Recipes in Fortran 77)
+;            http://www.flanguasco.org/VisualBasic/VisualBasic.html
+;            Because of correct mathematical names, I decided to use this
+;            FunctionNames. I added all additional functions of the
+;            Visual Basic version (all the CSin, CCos, CTan, CAsin ...)
 ;}
 ;{ TODO:
 ;}
@@ -115,6 +117,12 @@ XIncludeFile "..\PbFw_Module_Debug.pb" ; DBG::     Debug Module
 XIncludeFile "..\PbFw_Module_CPU.pb" ; CPU::     CPU-Features
 ; XIncludeFile ""
 
+; C-Header Section for SIMD-accelerated Complex Math (TComplex = 2x double = 128-bit)
+; for Module Complex [Complex::]
+CompilerIf #PB_Compiler_Backend = #PB_Backend_C And #PB_Compiler_Processor = #PB_Processor_x64
+  XIncludeFile "PbFw_HeaderSection_C_Complex.pbi"
+CompilerEndIf
+
 DeclareModule Complex
 
   EnableExplicit
@@ -182,6 +190,12 @@ DeclareModule Complex
   Declare.i PolarToKartesian(*OUT.TComplex, *Z.TComplexPolar)
   Declare.i CSwap(*Z1.TComplex, *Z2.TComplex)
   Declare.i CMsgBox(*Z, Decimals = 3)
+  
+  ; Batch SIMD Array Operations (256-bit AVX accelerated in C-Backend)
+  Declare.i CAddArray(Array OUT.TComplex(1), Array Z1.TComplex(1), Array Z2.TComplex(1), Count.i = -1)
+  Declare.i CSubArray(Array OUT.TComplex(1), Array Z1.TComplex(1), Array Z2.TComplex(1), Count.i = -1)
+  Declare.i CMulArray(Array OUT.TComplex(1), Array Z1.TComplex(1), Array Z2.TComplex(1), Count.i = -1)
+  Declare.i CScaleArray(Array OUT.TComplex(1), Array Z.TComplex(1), Scale.d, Count.i = -1)
 
 EndDeclareModule
 
@@ -263,7 +277,6 @@ Module Complex
   ;- ----------------------------------------------------------------------
   ;-  Functions returning a Complex Number
   ;- ----------------------------------------------------------------------
-
 
   Procedure CSet(*OUT.TComplex, re.d, im.d)
   ; ============================================================================
@@ -1126,6 +1139,137 @@ Module Complex
 
     ProcedureReturn ret
   EndProcedure
+  
+  ;- ----------------------------------------------------------------------
+  ;-  Array Batch Functions
+  ;- ----------------------------------------------------------------------
+ 
+  ; ============================================================================
+  ; NAME: CAddArray
+  ; DESC: Performs element-wise addition of two TComplex arrays (OUT[i] = Z1[i] + Z2[i]),
+  ; DESC: accelerated via 256-bit AVX vector instructions in the C-Backend.
+  ; VAR(OUT.TComplex(1)) : Output array receiving the complex sums (may alias Z1 or Z2)
+  ; VAR(Z1.TComplex(1)) : First input array of complex numbers
+  ; VAR(Z2.TComplex(1)) : Second input array of complex numbers
+  ; VAR(Count.i) : Number of elements to process (-1 = full array size, default: -1)
+  ; RET.i : #True on success, #False on invalid array bounds
+  ; ============================================================================
+  Procedure.i CAddArray(Array OUT.TComplex(1), Array Z1.TComplex(1), Array Z2.TComplex(1), Count.i = -1)
+    Protected maxIdx.i = ArraySize(Z1())
+    Protected i.i
+
+    If Count < 0 : Count = maxIdx + 1 : EndIf
+    If Count <= 0 Or Count > maxIdx + 1 Or Count > ArraySize(Z2()) + 1 Or Count > ArraySize(OUT()) + 1
+      ProcedureReturn #False
+    EndIf
+
+    CompilerIf #PB_Compiler_Backend = #PB_Backend_C And #PB_Compiler_Processor = #PB_Processor_x64
+      !avx_cadd_array_pd((double*)a_out->a, (const double*)a_z1->a, (const double*)a_z2->a, v_count);
+    CompilerElse
+      For i = 0 To Count - 1
+        OUT(i)\re = Z1(i)\re + Z2(i)\re
+        OUT(i)\im = Z1(i)\im + Z2(i)\im
+      Next
+    CompilerEndIf
+
+    ProcedureReturn #True
+  EndProcedure
+
+  ; ============================================================================
+  ; NAME: CSubArray
+  ; DESC: Performs element-wise subtraction of two TComplex arrays (OUT[i] = Z1[i] - Z2[i]),
+  ; DESC: accelerated via 256-bit AVX vector instructions in the C-Backend.
+  ; VAR(OUT.TComplex(1)) : Output array receiving the complex differences (may alias Z1 or Z2)
+  ; VAR(Z1.TComplex(1)) : First input array of complex numbers
+  ; VAR(Z2.TComplex(1)) : Second input array of complex numbers
+  ; VAR(Count.i) : Number of elements to process (-1 = full array size, default: -1)
+  ; RET.i : #True on success, #False on invalid array bounds
+  ; ============================================================================
+  Procedure.i CSubArray(Array OUT.TComplex(1), Array Z1.TComplex(1), Array Z2.TComplex(1), Count.i = -1)
+    Protected maxIdx.i = ArraySize(Z1())
+    Protected i.i
+
+    If Count < 0 : Count = maxIdx + 1 : EndIf
+    If Count <= 0 Or Count > maxIdx + 1 Or Count > ArraySize(Z2()) + 1 Or Count > ArraySize(OUT()) + 1
+      ProcedureReturn #False
+    EndIf
+
+    CompilerIf #PB_Compiler_Backend = #PB_Backend_C And #PB_Compiler_Processor = #PB_Processor_x64
+      !avx_csub_array_pd((double*)a_out->a, (const double*)a_z1->a, (const double*)a_z2->a, v_count);
+    CompilerElse
+      For i = 0 To Count - 1
+        OUT(i)\re = Z1(i)\re - Z2(i)\re
+        OUT(i)\im = Z1(i)\im - Z2(i)\im
+      Next
+    CompilerEndIf
+
+    ProcedureReturn #True
+  EndProcedure
+
+  ; ============================================================================
+  ; NAME: CMulArray
+  ; DESC: Performs element-wise complex multiplication of two TComplex arrays
+  ; DESC: (OUT[i] = Z1[i] * Z2[i]) using 256-bit SIMD cross-products in the
+  ; DESC: C-Backend. Ideal for frequency-domain filtering and convolution.
+  ; VAR(OUT.TComplex(1)) : Output array receiving the complex products (may alias Z1 or Z2)
+  ; VAR(Z1.TComplex(1)) : First input array of complex numbers
+  ; VAR(Z2.TComplex(1)) : Second input array of complex numbers
+  ; VAR(Count.i) : Number of elements to process (-1 = full array size, default: -1)
+  ; RET.i : #True on success, #False on invalid array bounds
+  ; ============================================================================
+  Procedure.i CMulArray(Array OUT.TComplex(1), Array Z1.TComplex(1), Array Z2.TComplex(1), Count.i = -1)
+    Protected maxIdx.i = ArraySize(Z1())
+    Protected i.i, re.d, im.d
+
+    If Count < 0 : Count = maxIdx + 1 : EndIf
+    If Count <= 0 Or Count > maxIdx + 1 Or Count > ArraySize(Z2()) + 1 Or Count > ArraySize(OUT()) + 1
+      ProcedureReturn #False
+    EndIf
+
+    CompilerIf #PB_Compiler_Backend = #PB_Backend_C And #PB_Compiler_Processor = #PB_Processor_x64
+      !avx_cmul_array_pd((double*)a_out->a, (const double*)a_z1->a, (const double*)a_z2->a, v_count);
+    CompilerElse
+      For i = 0 To Count - 1
+        re = Z1(i)\re * Z2(i)\re - Z1(i)\im * Z2(i)\im
+        im = Z1(i)\re * Z2(i)\im + Z1(i)\im * Z2(i)\re
+        OUT(i)\re = re
+        OUT(i)\im = im
+      Next
+    CompilerEndIf
+
+    ProcedureReturn #True
+  EndProcedure
+
+  ; ============================================================================
+  ; NAME: CScaleArray
+  ; DESC: Scales all elements of a TComplex array by a real scalar factor
+  ; DESC: (OUT[i] = Z[i] * Scale) using 256-bit AVX vector instructions.
+  ; VAR(OUT.TComplex(1)) : Output array receiving the scaled complex values (may alias Z)
+  ; VAR(Z.TComplex(1)) : Input array of complex numbers
+  ; VAR(Scale.d) : Real scalar multiplier
+  ; VAR(Count.i) : Number of elements to process (-1 = full array size, default: -1)
+  ; RET.i : #True on success, #False on invalid array bounds
+  ; ============================================================================
+  Procedure.i CScaleArray(Array OUT.TComplex(1), Array Z.TComplex(1), Scale.d, Count.i = -1)
+    Protected maxIdx.i = ArraySize(Z())
+    Protected i.i
+
+    If Count < 0 : Count = maxIdx + 1 : EndIf
+    If Count <= 0 Or Count > maxIdx + 1 Or Count > ArraySize(OUT()) + 1
+      ProcedureReturn #False
+    EndIf
+
+    CompilerIf #PB_Compiler_Backend = #PB_Backend_C And #PB_Compiler_Processor = #PB_Processor_x64
+      !avx_cscale_array_pd((double*)a_out->a, (const double*)a_z->a, v_scale, v_count);
+    CompilerElse
+      For i = 0 To Count - 1
+        OUT(i)\re = Z(i)\re * Scale
+        OUT(i)\im = Z(i)\im * Scale
+      Next
+    CompilerEndIf
+
+    ProcedureReturn #True
+  EndProcedure
 
 EndModule
 
@@ -1158,9 +1302,11 @@ CompilerIf #PB_Compiler_IsMainFile
 
 CompilerEndIf
 
-; IDE Options = PureBasic 6.30 (Windows - x64)
-; CursorPosition = 148
-; FirstLine = 141
-; Folding = -------
+; IDE Options = PureBasic 6.50 (Windows - x64)
+; CursorPosition = 279
+; FirstLine = 270
+; Folding = ---------
 ; Optimizer
 ; CPU = 5
+; CompileSourceDirectory
+; Compiler = PureBasic 6.50 - C Backend (Windows - x64)
