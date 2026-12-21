@@ -6,7 +6,7 @@
 ;
 ; AUTHOR   :  Stefan Maag
 ; DATE     :  2026/02/21
-; VERSION  :  0.50  untested Developer Version
+; VERSION  :  0.51  untested Developer Version
 ; COMPILER :  PB 6.0 and higher
 ; OS       :  all
 ; LICENCE  :  MIT License see https://opensource.org/license/mit/
@@ -14,7 +14,9 @@
 ; ===========================================================================
 ; ChangeLog:
 ;{
-;   
+; 2026/12/21 S.Maag : added GL_EnableAntiAliasing, GL_DisableAntiAliasing  
+;                     added optional Parameter xUsePixelCenterOffset in
+;                     GL_SetOrthographic
 ; }            
 ; ============================================================================
 
@@ -95,12 +97,28 @@ DeclareModule GL
   Macro GL_SwapBuffers(_OpenGLGadgetNo)
     SetGadgetAttribute(_OpenGLGadgetNo, #PB_OpenGL_FlipBuffers, #True)
   EndMacro
+  
+  ; Enable 2D Anti-Aliasing (requires GL_EnableBlend)
+  Macro GL_EnableAntiAliasing()
+    glEnable_(#GL_BLEND)
+    glBlendFunc_(#GL_SRC_ALPHA, #GL_ONE_MINUS_SRC_ALPHA)
+    glEnable_(#GL_LINE_SMOOTH)
+    glHint_(#GL_LINE_SMOOTH_HINT, #GL_NICEST)
+    glEnable_(#GL_POINT_SMOOTH)
+    glHint_(#GL_POINT_SMOOTH_HINT, #GL_NICEST)
+  EndMacro
+
+  ; Disable 2D Anti-Aliasing
+  Macro GL_DisableAntiAliasing()
+    glDisable_(#GL_LINE_SMOOTH)
+    glDisable_(#GL_POINT_SMOOTH)
+  EndMacro
 
   ; ----------------------------
   ; Camera & Projection
   ; ----------------------------
   Declare GL_SetPerspective(fov.f, aspect.f, near.f, far.f)
-  Declare GL_SetOrthographic(left.f, right.f, bottom.f, top.f, near.f, far.f)
+  Declare GL_SetOrthographic(left.f, right.f, bottom.f, top.f, near.f, far.f, xUsePixelCenterOffset = #True)
   Declare GL_SetCameraPosition(x.f, y.f, z.f, targetX.f, targetY.f, targetZ.f)
 
   ; ----------------------------
@@ -148,12 +166,182 @@ DeclareModule GL
   ; ----------------------------
   Declare GL_CreateCubeVertices(size.f, List vertices.vector3())
   Declare GL_CreateSphereVertices(radius.f, slices.i, stacks.i, List vertices.vector3())
+  
+  ; -----------------------------
+  
+  Declare.i GL_InitFBO()
+
+  #GL_FRAMEBUFFER                     = $8D40
+  #GL_READ_FRAMEBUFFER                = $8CA8
+  #GL_DRAW_FRAMEBUFFER                = $8CA9
+  #GL_RENDERBUFFER                    = $8D41
+  #GL_COLOR_ATTACHMENT0               = $8CE0
+  #GL_DEPTH_STENCIL_ATTACHMENT        = $821A
+  #GL_DEPTH24_STENCIL8                = $88F0
+  #GL_FRAMEBUFFER_COMPLETE            = $8CD5
+  #GL_MULTISAMPLE                     = $809D
+
+  Structure GL_MSAAFBO
+    FBO.l
+    ColorRBO.l
+    DepthRBO.l
+    Width.l
+    Height.l
+  EndStructure
+
+  Declare.i GL_InitFBO()
+  Declare.i GL_UpdateMSAAFBO(*FBO.GL_MSAAFBO, Width.l, Height.l, Samples.l = 4)
+  Declare.i GL_BlitMSAAFBO(*FBO.GL_MSAAFBO)
+  Declare.i GL_FreeMSAAFBO(*FBO.GL_MSAAFBO)
+  
+  PrototypeC glGenFramebuffers(n.l, *framebuffers)
+  PrototypeC glDeleteFramebuffers(n.l, *framebuffers)
+  PrototypeC glBindFramebuffer(target.l, framebuffer.l)
+  PrototypeC glFramebufferRenderbuffer(target.l, attachment.l, renderbuffertarget.l, renderbuffer.l)
+  PrototypeC glCheckFramebufferStatus(target.l)
+  PrototypeC glBlitFramebuffer(srcX0.l, srcY0.l, srcX1.l, srcY1.l, dstX0.l, dstY0.l, dstX1.l, dstY1.l, mask.l, filter.l)
+
+  PrototypeC glGenRenderbuffers(n.l, *renderbuffers)
+  PrototypeC glDeleteRenderbuffers(n.l, *renderbuffers)
+  PrototypeC glBindRenderbuffer(target.l, renderbuffer.l)
+  PrototypeC glRenderbufferStorageMultisample(target.l, samples.l, internalformat.l, width.l, height.l)
+
+  Global glGenFramebuffers.glGenFramebuffers
+  Global glDeleteFramebuffers.glDeleteFramebuffers
+  Global glBindFramebuffer.glBindFramebuffer
+  Global glFramebufferRenderbuffer.glFramebufferRenderbuffer
+  Global glCheckFramebufferStatus.glCheckFramebufferStatus
+  Global glBlitFramebuffer.glBlitFramebuffer
+  Global glGenRenderbuffers.glGenRenderbuffers
+  Global glDeleteRenderbuffers.glDeleteRenderbuffers
+  Global glBindRenderbuffer.glBindRenderbuffer
+  Global glRenderbufferStorageMultisample.glRenderbufferStorageMultisample
 
 EndDeclareModule
 
 Module GL
-  
+ 
   EnableExplicit
+  
+  Procedure.i GL_InitFBO()
+  ; ======================================================================
+  ; NAME: GL_InitFBO
+  ; DESC: Loads the OpenGL Framebuffer Object (FBO) and Multisample Renderbuffer
+  ;       extension functions via wglGetProcAddress. Must be called once after an
+  ;       active OpenGL context has been created.
+  ; RET : #TRUE=All required FBO extensions loaded; #FALSE=Not supported by driver
+  ; ======================================================================
+    glGenFramebuffers                = wglGetProcAddress_("glGenFramebuffers")
+    glDeleteFramebuffers             = wglGetProcAddress_("glDeleteFramebuffers")
+    glBindFramebuffer                = wglGetProcAddress_("glBindFramebuffer")
+    glFramebufferRenderbuffer        = wglGetProcAddress_("glFramebufferRenderbuffer")
+    glCheckFramebufferStatus         = wglGetProcAddress_("glCheckFramebufferStatus")
+    glBlitFramebuffer                = wglGetProcAddress_("glBlitFramebuffer")
+    glGenRenderbuffers               = wglGetProcAddress_("glGenRenderbuffers")
+    glDeleteRenderbuffers            = wglGetProcAddress_("glDeleteRenderbuffers")
+    glBindRenderbuffer               = wglGetProcAddress_("glBindRenderbuffer")
+    glRenderbufferStorageMultisample = wglGetProcAddress_("glRenderbufferStorageMultisample")
+
+    If glGenFramebuffers And glBlitFramebuffer And glRenderbufferStorageMultisample
+      ProcedureReturn #True
+    EndIf
+    ProcedureReturn #False
+  EndProcedure
+
+  Procedure.i GL_UpdateMSAAFBO(*FBO.GL_MSAAFBO, Width.l, Height.l, Samples.l = 4)
+  ; ======================================================================
+  ; NAME: GL_UpdateMSAAFBO
+  ; DESC: Creates, resizes, and binds an offscreen Multisample Framebuffer Object (MSAA-FBO)
+  ;       to enable hardware-accelerated anti-aliasing for filled shapes, curves, and polygons.
+  ;       Since PureBasic's standard OpenGLGadget backbuffer does not provide multisampling,
+  ;       rendering into this FBO and blitting it back via GL_BlitMSAAFBO() prevents jagged edges.
+  ; VAR(*FBO.GL_MSAAFBO): Pointer to the MSAA-FBO state structure
+  ; VAR(Width.l): Physical framebuffer width in pixels
+  ; VAR(Height.l): Physical framebuffer height in pixels
+  ; VAR(Samples.l): Number of MSAA samples per pixel (default = 4; e.g. 2, 4, or 8)
+  ; RET : #TRUE=MSAA-FBO ready and bound; #FALSE=Creation failed / Fallback to default buffer
+  ; ======================================================================
+    If *FBO = 0 Or Width <= 0 Or Height <= 0 : ProcedureReturn #False : EndIf
+    If glGenFramebuffers = 0
+      If Not GL_InitFBO() : ProcedureReturn #False : EndIf
+    EndIf
+
+    If *FBO\FBO = 0 Or *FBO\Width <> Width Or *FBO\Height <> Height
+      GL_FreeMSAAFBO(*FBO)
+
+      *FBO\Width  = Width
+      *FBO\Height = Height
+
+      glGenFramebuffers(1, @*FBO\FBO)
+      glBindFramebuffer(#GL_FRAMEBUFFER, *FBO\FBO)
+
+      glGenRenderbuffers(1, @*FBO\ColorRBO)
+      glBindRenderbuffer(#GL_RENDERBUFFER, *FBO\ColorRBO)
+      glRenderbufferStorageMultisample(#GL_RENDERBUFFER, Samples, #GL_RGBA8, Width, Height)
+      glFramebufferRenderbuffer(#GL_FRAMEBUFFER, #GL_COLOR_ATTACHMENT0, #GL_RENDERBUFFER, *FBO\ColorRBO)
+
+      glGenRenderbuffers(1, @*FBO\DepthRBO)
+      glBindRenderbuffer(#GL_RENDERBUFFER, *FBO\DepthRBO)
+      glRenderbufferStorageMultisample(#GL_RENDERBUFFER, Samples, #GL_DEPTH24_STENCIL8, Width, Height)
+      glFramebufferRenderbuffer(#GL_FRAMEBUFFER, #GL_DEPTH_STENCIL_ATTACHMENT, #GL_RENDERBUFFER, *FBO\DepthRBO)
+
+      If glCheckFramebufferStatus(#GL_FRAMEBUFFER) <> #GL_FRAMEBUFFER_COMPLETE
+        GL_FreeMSAAFBO(*FBO)
+        glBindFramebuffer(#GL_FRAMEBUFFER, 0)
+        ProcedureReturn #False
+      EndIf
+    EndIf
+
+    glBindFramebuffer(#GL_FRAMEBUFFER, *FBO\FBO)
+    glEnable_(#GL_MULTISAMPLE)
+    ProcedureReturn #True
+  EndProcedure
+
+  Procedure.i GL_BlitMSAAFBO(*FBO.GL_MSAAFBO)
+  ; ======================================================================
+  ; NAME: GL_BlitMSAAFBO
+  ; DESC: Resolves and copies the anti-aliased MSAA-FBO image into the visible
+  ;       default backbuffer (0) before swapping buffers.
+  ; VAR(*FBO.GL_MSAAFBO): Pointer to the active MSAA-FBO state structure
+  ; RET : #TRUE=Blit succeeded; #FALSE=No active MSAA-FBO
+  ; ======================================================================
+    If *FBO And *FBO\FBO And glBlitFramebuffer
+      glBindFramebuffer(#GL_READ_FRAMEBUFFER, *FBO\FBO)
+      glBindFramebuffer(#GL_DRAW_FRAMEBUFFER, 0)
+      glBlitFramebuffer(0, 0, *FBO\Width, *FBO\Height, 0, 0, *FBO\Width, *FBO\Height, #GL_COLOR_BUFFER_BIT, #GL_NEAREST)
+      glBindFramebuffer(#GL_FRAMEBUFFER, 0)
+      ProcedureReturn #True
+    EndIf
+    ProcedureReturn #False
+  EndProcedure
+
+  Procedure.i GL_FreeMSAAFBO(*FBO.GL_MSAAFBO)
+  ; ======================================================================
+  ; NAME: GL_FreeMSAAFBO
+  ; DESC: Releases the OpenGL Framebuffer Object and its attached Multisample
+  ;       Renderbuffers from GPU memory.
+  ; VAR(*FBO.GL_MSAAFBO): Pointer to the MSAA-FBO state structure
+  ; RET : #TRUE=Resources freed; #FALSE=Invalid pointer
+  ; ======================================================================
+    If *FBO = 0 : ProcedureReturn #False : EndIf
+
+    If *FBO\FBO And glDeleteFramebuffers
+      glDeleteFramebuffers(1, @*FBO\FBO)
+    EndIf
+    If *FBO\ColorRBO And glDeleteRenderbuffers
+      glDeleteRenderbuffers(1, @*FBO\ColorRBO)
+    EndIf
+    If *FBO\DepthRBO And glDeleteRenderbuffers
+      glDeleteRenderbuffers(1, @*FBO\DepthRBO)
+    EndIf
+
+    *FBO\FBO      = 0
+    *FBO\ColorRBO = 0
+    *FBO\DepthRBO = 0
+    *FBO\Width    = 0
+    *FBO\Height   = 0
+    ProcedureReturn #True
+  EndProcedure
 
   ;- ----------------------------
   ;- Camera & Projection
@@ -176,7 +364,7 @@ Module GL
     glLoadIdentity_()
   EndProcedure
 
-  Procedure GL_SetOrthographic(left.f, right.f, bottom.f, top.f, near.f, far.f)
+  Procedure GL_SetOrthographic(left.f, right.f, bottom.f, top.f, near.f, far.f, xUsePixelCenterOffset = #True)
   ; ============================================================================
   ; NAME: GL_SetOrthographic
   ; DESC: Set orthographic projection
@@ -193,8 +381,11 @@ Module GL
     glOrtho_(left, right, bottom, top, near, far)
     glMatrixMode_(#GL_MODELVIEW)
     glLoadIdentity_()
+    If xUsePixelCenterOffset
+      glTranslatef_(0.5, 0.5, 0.0)
+    EndIf
   EndProcedure
-
+  
   Procedure GL_SetCameraPosition(eyeX.f, eyeY.f, eyeZ.f, centerX.f, centerY.f, centerZ.f)
   ; ============================================================================
   ; NAME: GL_SetCameraPosition
@@ -620,9 +811,10 @@ Module GL
 
 EndModule
 
-; IDE Options = PureBasic 6.41 (Windows - x64)
-; CursorPosition = 22
-; FirstLine = 528
-; Folding = ------
+; IDE Options = PureBasic 6.50 (Windows - x64)
+; CursorPosition = 196
+; FirstLine = 128
+; Folding = -------
 ; DPIAware
 ; CPU = 5
+; CompileSourceDirectory
