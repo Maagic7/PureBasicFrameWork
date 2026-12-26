@@ -43,13 +43,14 @@
 ;
 ; AUTHOR   :  Stefan Maag
 ; DATE     :  2022/12/04
-; VERSION  :  0.6 Developer Version
+; VERSION  :  0.61 Developer Version
 ; COMPILER :  PureBasic 6.0
 ;
 ; LICENCE  :  MIT License see https://opensource.org/license/mit/
 ;             or \PbFramWork\MitLicence.txt
 ; ===========================================================================
 ;{ ChangeLog: 
+; 2026/12/24 S.Maag : changed wrong float* to double*
 ; 2026/12/06 S.Maag : completely reworked version. Using C-Backend and C Vector optimation
 ;                     ASM Code completely removed. Standardisized function Names
 
@@ -103,11 +104,13 @@ DeclareModule VECd
     #CompileCode = #Code_Classic  
   CompilerEndIf
   
+  ; ----------------------------------------------------------------------
   ; set the correct real Type Macro for VectorMacros
   Macro real
     d
   EndMacro
   XIncludeFile "PbFw_PB_VectorMacros.pbi"
+  ; ----------------------------------------------------------------------
 
   ; ----------------------------------------------------------------------
   ;- STRUCTURES and CONSTANTS
@@ -564,7 +567,7 @@ Module VECd
     If count <= 0 : ProcedureReturn : EndIf
     CompilerSelect #CompileCode
       CompilerCase #Code_C_Vector
-        !avx_add_array_pd((float*)p_out, (const float*)p_a, (const float*)p_b, v_count);
+        !avx_add_array_pd((double*)p_out, (const double*)p_a, (const double*)p_b, v_count);
       CompilerDefault
         mac_vecAddArray(*out, *a, *b, count)
     CompilerEndSelect
@@ -575,7 +578,7 @@ Module VECd
     If count <= 0 : ProcedureReturn : EndIf
     CompilerSelect #CompileCode
       CompilerCase #Code_C_Vector
-        !avx_sub_array_pd((float*)p_out, (const float*)p_a, (const float*)p_b, v_count);
+        !avx_sub_array_pd((double*)p_out, (const double*)p_a, (const double*)p_b, v_count);
       CompilerDefault
         mac_vecSubArray(*out, *a, *b, count)
     CompilerEndSelect
@@ -586,7 +589,7 @@ Module VECd
     If count <= 0 : ProcedureReturn : EndIf
     CompilerSelect #CompileCode
       CompilerCase #Code_C_Vector
-        !avx_mul_array_pd((float*)p_out, (const float*)p_a, (const float*)p_b, v_count);
+        !avx_mul_array_pd((double*)p_out, (const double*)p_a, (const double*)p_b, v_count);
       CompilerDefault
         mac_vecMulArray(*out, *a, *b, count)
     CompilerEndSelect
@@ -597,7 +600,7 @@ Module VECd
     If count <= 0 : ProcedureReturn : EndIf
     CompilerSelect #CompileCode
       CompilerCase #Code_C_Vector
-        !avx_scale_array_pd((float*)p_out, (const float*)p_a, v_scale, v_count);
+        !avx_scale_array_pd((double*)p_out, (const double*)p_a, v_scale, v_count);
       CompilerDefault
         mac_vecScaleArray(*out, *a, scale, count)
     CompilerEndSelect
@@ -608,7 +611,7 @@ Module VECd
     If count <= 0 : ProcedureReturn : EndIf
     CompilerSelect #CompileCode
       CompilerCase #Code_C_Vector
-        !avx_vec4_mat4_mul_array_pd((float*)p_out, (const float*)p_v, (const float*)p_m, v_count);
+        !avx_vec4_mat4_mul_array_pd((double*)p_out, (const double*)p_v, (const double*)p_m, v_count);
       CompilerDefault
         mac_matVecMulArray(*out, *v, *m, count)
     CompilerEndSelect
@@ -622,7 +625,7 @@ Module VECd
     CheckPtr1(*out, #PB_Compiler_Procedure)
     CompilerSelect #CompileCode
       CompilerCase #Code_C_Vector
-        !avx_quat_identity_pd((float*)p_out);
+        !avx_quat_identity_pd((double*)p_out);
       CompilerDefault
         mac_quatIdentity(*out)
     CompilerEndSelect
@@ -632,7 +635,7 @@ Module VECd
     CheckPtr2(*out, *q, #PB_Compiler_Procedure)
     CompilerSelect #CompileCode
       CompilerCase #Code_C_Vector
-        !avx_quat_normalize_pd((float*)p_out, (const float*)p_q);
+        !avx_quat_normalize_pd((double*)p_out, (const double*)p_q);
       CompilerDefault
         mac_quatNormalize(*out, *q)
     CompilerEndSelect
@@ -642,7 +645,7 @@ Module VECd
     CheckPtr3(*out, *q1, *q2, #PB_Compiler_Procedure)
     CompilerSelect #CompileCode
       CompilerCase #Code_C_Vector
-        !avx_quat_mul_pd((float*)p_out, (const float*)p_q1, (const float*)p_q2);
+        !avx_quat_mul_pd((double*)p_out, (const double*)p_q1, (const double*)p_q2);
       CompilerDefault
         mac_quatMul(*out, *q1, *q2)
     CompilerEndSelect
@@ -667,7 +670,7 @@ Module VECd
     CheckPtr2(*out, *q, #PB_Compiler_Procedure)
     CompilerSelect #CompileCode
       CompilerCase #Code_C_Vector
-        !avx_quat_to_mat4_pd((float*)p_out, (const float*)p_q);
+        !avx_quat_to_mat4_pd((double*)p_out, (const double*)p_q);
       CompilerDefault
         mac_quatToMatrix(*out, *q)
     CompilerEndSelect
@@ -1510,9 +1513,10 @@ CompilerIf #PB_Compiler_IsMainFile
 
 CompilerEndIf
 ; IDE Options = PureBasic 6.50 (Windows - x64)
-; CursorPosition = 81
-; FirstLine = 56
+; CursorPosition = 45
+; FirstLine = 23
 ; Folding = -------------
 ; Optimizer
 ; CPU = 5
+; CompileSourceDirectory
 ; Compiler = PureBasic 6.50 - C Backend (Windows - x64)

@@ -19,7 +19,7 @@ HeaderSection
   typedef long long v4di __attribute__ ((__vector_size__ (32), __may_alias__, __aligned__(4)));
 
   // ======================================================================
-  // Packed SINGKE FLOAT 128 Bit SSE
+  // Packed SINGLE FLOAT 128 Bit SSE
   // ======================================================================
 
   pbinline void sse_add_ps(float* out, const float* a, const float* b)
@@ -232,6 +232,7 @@ HeaderSection
       *(v4sf*)(out + 8)  = (v4sf){0.0f, 0.0f, 1.0f, 0.0f};
       *(v4sf*)(out + 12) = (v4sf){0.0f, 0.0f, 0.0f, 1.0f};
   }
+  
   pbinline int sse_mat4_inverse_ps(float* out, const float* m)
   {
       float inv[16];
@@ -718,7 +719,9 @@ HeaderSection
 EndHeaderSection
 
 ; IDE Options = PureBasic 6.50 (Windows - x64)
-; CursorPosition = 111
-; Folding = -
+; CursorPosition = 235
+; FirstLine = 221
 ; EnableXP
 ; DPIAware
+; CPU = 5
+; CompileSourceDirectory

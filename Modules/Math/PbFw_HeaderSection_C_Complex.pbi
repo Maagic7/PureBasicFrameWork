@@ -182,7 +182,8 @@ HeaderSection
   }
 
   // Bulk CMul on arrays of TComplex (ideal for FFT frequency-domain filtering/convolution)
-  pbinline void avx_cmul_array_pd(double* out, const double* z1, const double* z2, pbquad count)
+  /*
+	pbinline void avx_cmul_array_pd(double* out, const double* z1, const double* z2, pbquad count)
   {
       for (pbquad i = 0; i < count; i++) {
           const v2df_c a = *(const v2df_c*)(z1 + i * 2);
@@ -191,6 +192,31 @@ HeaderSection
           *(v2df_c*)(out + i * 2) = (v2df_c){t[0] + t[2], t[1] + t[3]};
       }
   }
+	*/
+	
+	// new version which process 2 TComplex in one operation
+  // Bulk CMul on arrays of TComplex (2x TComplex = 4x double per 256-bit AVX step)
+  pbinline void avx_cmul_array_pd(double* out, const double* z1, const double* z2, pbquad count)
+  {
+      pbquad i = 0;
+      for (; i + 1 < count; i += 2) {
+          const v4df_c a = *(const v4df_c*)(z1 + i * 2); // {x0, y0, x1, y1}
+          const v4df_c b = *(const v4df_c*)(z2 + i * 2); // {u0, v0, u1, v1}
+
+          const v4df_c a_re   = (v4df_c){ a[0], a[0],  a[2], a[2]};
+          const v4df_c a_im   = (v4df_c){-a[1], a[1], -a[3], a[3]};
+          const v4df_c b_swap = (v4df_c){ b[1], b[0],  b[3], b[2]};
+
+          *(v4df_c*)(out + i * 2) = (a_re * b) + (a_im * b_swap);
+      }
+      if (i < count) {
+          const v2df_c a = *(const v2df_c*)(z1 + i * 2);
+          const v2df_c b = *(const v2df_c*)(z2 + i * 2);
+          const v4df_c t = (v4df_c){a[0], a[0], -a[1], a[1]} * (v4df_c){b[0], b[1], b[1], b[0]};
+          *(v2df_c*)(out + i * 2) = (v2df_c){t[0] + t[2], t[1] + t[3]};
+      }
+  }
+
 
   // Bulk Scale on array of TComplex (*OUT[i] = *Z[i] * scalar)
   pbinline void avx_cscale_array_pd(double* out, const double* z, double scale, pbquad count)
