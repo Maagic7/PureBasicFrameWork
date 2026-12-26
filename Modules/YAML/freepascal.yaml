@@ -1,0 +1,58 @@
+name: FreePascal / Lazarus
+extensions: [.pas, .pp, .lpr, .dpr, .inc]
+
+rules:
+  case_sensitive: false
+  line_comment: "//"
+  block_comment_start: "{"
+  block_comment_end: "}"
+  constant_prefix: ""
+  hex_prefix: "$"
+  bin_prefix: "%"
+  escape_char: ""
+  fold_comment_open: "{$region"
+  fold_comment_close: "{$endregion"
+
+keywords:
+set0:
+  # Kern-Sprachkonstrukte, Kontrollfluss & Sichtbarkeiten
+  - absolute abstract and array as asm assembler at
+  - begin break case cdecl class const constructor continue cppdecl
+  - default deprecated destructor dispinterface dispose div do downto
+  - else end except exit experimental exports external
+  - far file finalization finally for forward function
+  - generic goto helper if implementation in index inherited
+  - initialization inline interface interrupt is label library local
+  - message mod name near new nil nodefault not
+  - object of on operator or out overload override
+  - packed pascal platform private procedure program property protected
+  - public published raise record register reintroduce repeat resourcestring
+  - safecall sealed self set shl shr specialize static stdcall
+  - strict string then threadvar to try type unit
+  - until uses var virtual while with xor
+
+set1:
+  # Compiler-Direktiven & wichtige Lazarus/FPC-Schlüsselwörter
+  - $mode $H+ $H- $R+ $R- $Q+ $Q- $I+ $I- $M+ $M-
+  - $ifdef $ifndef $else $endif $define $undef $include $i $linklib $interfaces
+  - objfpc delphi tp macpas Result Self Exit Break Continue Halt RunError
+
+set2:
+  # Eingebaute Datentypen
+  - Boolean ByteBool WordBool LongBool
+  - Byte ShortInt SmallInt Word Integer LongInt Cardinal Int64 QWord NativeInt NativeUInt PtrInt PtrUInt
+  - Single Double Extended Comp Currency Real
+  - Char AnsiChar WideChar UnicodeChar ShortString AnsiString WideString UnicodeString RawByteString UTF8String PChar
+  - Pointer Variant OleVariant TextFile File TObject TClass TComponent TControl TForm TApplication
+
+set3:
+  # Häufige Standard- & Lazarus-RTL/LCL-Routinen
+  - Write WriteLn Read ReadLn Inc Dec Ord Chr Pred Succ High Low SizeOf Length SetLength Copy Delete Insert Pos
+  - Assigned FreeAndNil Create Destroy ShowMessage MessageDlg Format IntToStr StrToInt FloatToStr StrToFloat
+  - New Dispose GetMem FreeMem AllocMem FillChar Move
+
+folding:
+  open:
+    - begin case try repeat record class object interface dispinterface asm
+  close:
+    - end until

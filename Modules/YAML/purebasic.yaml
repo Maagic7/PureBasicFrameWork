@@ -1,0 +1,48 @@
+# PureBasic Keywords (converted from the Purebasic IDE Source Code)
+
+name: PureBasic
+extensions: [.pb, .pbi, .pbf]
+
+rules:
+  case_sensitive: false
+  line_comment: ";"
+  block_comment_start: ""
+  block_comment_end: ""
+  constant_prefix: "#"
+  hex_prefix: "$"
+  bin_prefix: "%"
+  escape_char: "~"
+  fold_comment_open: ";{"
+  fold_comment_close: ";}"
+
+keywords:
+set0:
+  - Align And Array As Break CallDebugger Case Continue
+  - Data DataSection Debug DebugLevel Declare DeclareC DeclareCDLL DeclareDLL
+  - DeclareModule Default Define Dim DisableASM DisableDebugger DisableExplicit
+  - Else ElseIf EnableASM EnableDebugger EnableExplicit End
+  - EndDataSection EndDeclareModule EndEnumeration EndIf EndImport EndInterface
+  - EndMacro EndModule EndProcedure EndSelect EndStructure EndStructureUnion EndWith
+  - Enumeration EnumerationBinary Extends FakeReturn For ForEach ForEver
+  - Global Gosub Goto If Import ImportC Interface List
+  - Macro MacroExpandedCount Map Module NewList NewMap Next Not Or
+  - Procedure ProcedureC ProcedureCDLL ProcedureDLL ProcedureReturn Protected Prototype PrototypeC
+  - Read ReDim Repeat Restore Return Runtime Select Shared Static Step
+  - Structure StructureUnion Swap Threaded To UndefineMacro Until
+  - UnuseModule UseModule Wend While With XOr
+
+set1:
+  - CompilerCase CompilerDefault CompilerElse CompilerElseIf CompilerEndIf
+  - CompilerEndSelect CompilerError CompilerIf CompilerSelect CompilerWarning
+  - IncludeBinary IncludeFile IncludePath XIncludeFile
+
+folding:
+  open:
+    - CompilerSelect DataSection DeclareModule Enumeration EnumerationBinary
+    - For ForEach If Import ImportC Interface Macro Module
+    - Procedure ProcedureC ProcedureCDLL ProcedureDLL Repeat Select
+    - Structure StructureUnion While With
+  close:
+    - CompilerEndSelect EndDataSection EndDeclareModule EndEnumeration
+    - Next EndIf EndImport EndInterface EndMacro EndModule
+    - EndProcedure Until EndSelect EndStructure EndStructureUnion Wend EndWith
