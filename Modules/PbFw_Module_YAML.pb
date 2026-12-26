@@ -7,7 +7,7 @@
 ;
 ; AUTHOR   :  Stefan Maag
 ; DATE     :  2026/12/08
-; VERSION  :  0.10  Developer Version
+; VERSION  :  0.50  Developer Version
 ; COMPILER :  PB 6.0 and higher
 ; OS       :  all
 ; LICENCE  :  MIT License see https://opensource.org
@@ -297,8 +297,7 @@ EndModule
 
 
 ; IDE Options = PureBasic 6.50 (Windows - x64)
-; CursorPosition = 293
-; FirstLine = 235
+; CursorPosition = 9
 ; Folding = --
 ; DPIAware
 ; CPU = 5
