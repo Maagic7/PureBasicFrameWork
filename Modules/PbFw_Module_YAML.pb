@@ -185,7 +185,7 @@ Module YAML
   ; VAR(YamlText$): Full YAML content as string
   ; RET.s: Complete JSON string ready for PureBasic ParseJSON()
   ; ======================================================================
-    ; In Module YAML: ToJSON(YamlText$) ersetzen durch diese erweiterte Version:
+ 
   Procedure.s ToJSON(YamlText$)
     Protected NewList Lines.s()
     Protected Dim IndentStack.i(32)
@@ -292,13 +292,13 @@ Module YAML
     EndIf
     ProcedureReturn 0
   EndProcedure
-  
 
 EndModule
 
 
 ; IDE Options = PureBasic 6.50 (Windows - x64)
-; CursorPosition = 171
+; CursorPosition = 293
+; FirstLine = 235
 ; Folding = --
 ; DPIAware
 ; CPU = 5
